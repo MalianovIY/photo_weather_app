@@ -1,0 +1,1544 @@
+<!DOCTYPE html>
+<html lang="ru">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Google Photos Picker → Local uploader</title>
+
+    <!-- Google Identity Services -->
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+
+    <style>
+        :root {
+            --bg: #0b1020;
+            --card: rgba(255, 255, 255, .08);
+            --card2: rgba(255, 255, 255, .06);
+            --stroke: rgba(255, 255, 255, .14);
+            --text: rgba(255, 255, 255, .92);
+            --muted: rgba(255, 255, 255, .68);
+
+            --primary: #6ea8fe;
+            --primary2: #4f8cff;
+
+            --danger: #ff5d5d;
+            --danger2: #ff3f3f;
+
+            --ok: #26d07c;
+            --warn: #ffcc66;
+
+            --shadow: 0 10px 30px rgba(0, 0, 0, .35);
+            --radius: 18px;
+
+            --gap: 14px;
+            --gap2: 18px;
+
+            --maxw: 1100px;
+
+            --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+        }
+
+        @media (prefers-color-scheme: light) {
+            :root {
+                --bg: #f6f7fb;
+                --card: rgba(0, 0, 0, .04);
+                --card2: rgba(0, 0, 0, .03);
+                --stroke: rgba(0, 0, 0, .10);
+                --text: rgba(0, 0, 0, .88);
+                --muted: rgba(0, 0, 0, .62);
+                --shadow: 0 10px 30px rgba(15, 20, 35, .12);
+            }
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        html,
+        body {
+            height: 100%;
+        }
+
+        body {
+            margin: 0;
+            font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+            background:
+                radial-gradient(1200px 500px at 20% 0%, rgba(110, 168, 254, .22), transparent 60%),
+                radial-gradient(900px 500px at 90% 10%, rgba(38, 208, 124, .14), transparent 60%),
+                var(--bg);
+            color: var(--text);
+            line-height: 1.45;
+            -webkit-font-smoothing: antialiased;
+            padding: clamp(14px, 2.2vw, 26px);
+        }
+
+        .app {
+            max-width: var(--maxw);
+            margin: 0 auto;
+            display: grid;
+            gap: var(--gap2);
+        }
+
+        header.app-header {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 14px;
+            flex-wrap: wrap;
+        }
+
+        .title {
+            display: grid;
+            gap: 6px;
+        }
+
+        h1 {
+            font-size: clamp(20px, 2.4vw, 32px);
+            margin: 0;
+            letter-spacing: -0.02em;
+        }
+
+        .subtitle {
+            color: var(--muted);
+            font-size: 14px;
+            margin: 0;
+        }
+
+        .chip-row {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: flex-end;
+        }
+
+        .chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 10px;
+            border: 1px solid var(--stroke);
+            background: linear-gradient(180deg, var(--card), var(--card2));
+            border-radius: 999px;
+            box-shadow: 0 6px 16px rgba(0, 0, 0, .14);
+            font-size: 12px;
+            color: var(--muted);
+        }
+
+        .dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, .28);
+        }
+
+        .dot.ok {
+            background: var(--ok);
+        }
+
+        .dot.warn {
+            background: var(--warn);
+        }
+
+        .dot.err {
+            background: var(--danger);
+        }
+
+        .panel {
+            padding: clamp(14px, 2vw, 18px);
+            background: linear-gradient(180deg, var(--card), var(--card2));
+            border: 1px solid var(--stroke);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow);
+            backdrop-filter: blur(10px);
+        }
+
+        .panel h2 {
+            font-size: 16px;
+            margin: 0 0 12px 0;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        .panel .hint {
+            color: var(--muted);
+            font-size: 13px;
+            margin: 0 0 12px 0;
+        }
+
+        .row {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            align-items: center;
+        }
+
+        button {
+            appearance: none;
+            border: 1px solid var(--stroke);
+            background: linear-gradient(180deg, rgba(255, 255, 255, .14), rgba(255, 255, 255, .06));
+            color: var(--text);
+            padding: 10px 14px;
+            border-radius: 14px;
+            cursor: pointer;
+            font-weight: 650;
+            letter-spacing: 0.01em;
+            box-shadow: 0 4px 16px rgba(0, 0, 0, .18);
+            transition: transform .08s ease, background .18s ease, border-color .18s ease, opacity .18s ease;
+            user-select: none;
+            touch-action: manipulation;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            min-height: 40px;
+        }
+
+        button:hover {
+            border-color: rgba(110, 168, 254, .55);
+            background: linear-gradient(180deg, rgba(110, 168, 254, .22), rgba(255, 255, 255, .06));
+        }
+
+        button:active {
+            transform: translateY(1px);
+        }
+
+        button:disabled {
+            opacity: .45;
+            cursor: not-allowed;
+            box-shadow: none;
+        }
+
+        .btn-ghost {
+            background: transparent;
+            box-shadow: none;
+        }
+
+        .btn-ghost:hover {
+            background: rgba(255, 255, 255, .06);
+            border-color: var(--stroke);
+        }
+
+        #authBtn {
+            border-color: rgba(110, 168, 254, .55);
+        }
+
+        #downloadBtn {
+            border-color: rgba(38, 208, 124, .55);
+        }
+
+        #downloadBtn:hover {
+            border-color: rgba(38, 208, 124, .75);
+            background: linear-gradient(180deg, rgba(38, 208, 124, .18), rgba(255, 255, 255, .06));
+        }
+
+        #deleteSelectedBtn {
+            border-color: rgba(255, 93, 93, .55) !important;
+            background: linear-gradient(180deg, rgba(255, 93, 93, .22), rgba(255, 255, 255, .06));
+        }
+
+        #deleteSelectedBtn:hover {
+            border-color: rgba(255, 93, 93, .75) !important;
+            background: linear-gradient(180deg, rgba(255, 93, 93, .30), rgba(255, 255, 255, .06));
+        }
+
+        #downloadLocalBtn {
+            border-color: rgba(110, 168, 254, .55);
+        }
+
+        .spinner {
+            width: 14px;
+            height: 14px;
+            border-radius: 999px;
+            border: 2px solid rgba(255, 255, 255, .25);
+            border-top-color: rgba(255, 255, 255, .90);
+            animation: spin .8s linear infinite;
+        }
+
+        @keyframes spin {
+            to {
+                transform: rotate(360deg);
+            }
+        }
+
+        .toolbar {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            margin-top: 10px;
+        }
+
+        .toolbar .left,
+        .toolbar .right {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            align-items: center;
+        }
+
+        .field {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            border: 1px solid var(--stroke);
+            background: rgba(255, 255, 255, .06);
+            padding: 10px 12px;
+            border-radius: 14px;
+            min-height: 40px;
+        }
+
+        .field input {
+            border: 0;
+            outline: none;
+            background: transparent;
+            color: var(--text);
+            min-width: 220px;
+            font-size: 14px;
+        }
+
+        .field input::placeholder {
+            color: rgba(255, 255, 255, .45);
+        }
+
+        @media (prefers-color-scheme: light) {
+            .field input::placeholder {
+                color: rgba(0, 0, 0, .38);
+            }
+        }
+
+        .badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 10px;
+            border-radius: 999px;
+            border: 1px solid var(--stroke);
+            background: rgba(255, 255, 255, .06);
+            font-size: 12px;
+            color: var(--muted);
+            white-space: nowrap;
+        }
+
+        .badge strong {
+            color: var(--text);
+            font-weight: 700;
+        }
+
+        /* Progress */
+        .progress-wrap {
+            margin-top: 12px;
+            display: none;
+            gap: 10px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+
+        .progress-wrap.show {
+            display: flex;
+        }
+
+        .progress {
+            flex: 1;
+            min-width: 220px;
+            height: 12px;
+            border-radius: 999px;
+            border: 1px solid var(--stroke);
+            background: rgba(255, 255, 255, .06);
+            overflow: hidden;
+        }
+
+        .bar {
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(90deg, rgba(110, 168, 254, .90), rgba(38, 208, 124, .85));
+            transition: width .18s ease;
+        }
+
+        .progress-meta {
+            font-size: 12px;
+            color: var(--muted);
+            white-space: nowrap;
+        }
+
+        /* Gallery */
+        #gallery {
+            margin-top: 14px;
+            display: grid;
+            gap: var(--gap);
+            grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+        }
+
+        .photo-card {
+            position: relative;
+            border: 1px solid var(--stroke);
+            background: rgba(255, 255, 255, .06);
+            border-radius: 16px;
+            overflow: hidden;
+            box-shadow: 0 8px 22px rgba(0, 0, 0, .18);
+            transition: transform .10s ease, border-color .15s ease, background .15s ease;
+            min-height: 170px;
+        }
+
+        .photo-card:hover {
+            transform: translateY(-1px);
+            border-color: rgba(110, 168, 254, .45);
+        }
+
+        .photo-card.selected {
+            border-color: rgba(110, 168, 254, .85);
+            background: rgba(110, 168, 254, .18);
+        }
+
+        .photo-card img {
+            width: 100%;
+            height: 145px;
+            object-fit: cover;
+            display: block;
+            cursor: pointer;
+            background: rgba(0, 0, 0, .10);
+        }
+
+        /* маленький shimmer, пока не подгрузилось */
+        .photo-card img.is-placeholder {
+            background: rgba(255, 255, 255, .06);
+            position: relative;
+        }
+
+        .photo-card img.is-placeholder::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .10), transparent);
+            transform: translateX(-100%);
+            animation: shimmer 1.2s infinite;
+        }
+
+        @keyframes shimmer {
+            to {
+                transform: translateX(100%);
+            }
+        }
+
+        .photo-card .meta {
+            padding: 10px 10px 12px 10px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+
+        .filename {
+            font-size: 12px;
+            color: var(--muted);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            max-width: 100%;
+        }
+
+        .photo-card input[type="checkbox"] {
+            width: 18px;
+            height: 18px;
+            accent-color: var(--primary2);
+            cursor: pointer;
+            filter: drop-shadow(0 6px 10px rgba(0, 0, 0, .35));
+        }
+
+        .skeleton {
+            border: 1px solid var(--stroke);
+            background: rgba(255, 255, 255, .06);
+            border-radius: 16px;
+            height: 180px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .skeleton::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .10), transparent);
+            transform: translateX(-100%);
+            animation: shimmer 1.2s infinite;
+        }
+
+        /* Log */
+        pre#log {
+            border: 1px solid var(--stroke);
+            background: linear-gradient(180deg, rgba(0, 0, 0, .20), rgba(0, 0, 0, .10));
+            border-radius: var(--radius);
+            padding: 14px;
+            max-height: min(380px, 45vh);
+            overflow: auto;
+            white-space: pre-wrap;
+            box-shadow: var(--shadow);
+            color: var(--text);
+            font-family: var(--mono);
+            font-size: 12px;
+            margin: 0;
+        }
+
+        .logbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin: 10px 0 12px 0;
+        }
+
+        /* Toasts */
+        .toasts {
+            position: fixed;
+            right: 16px;
+            bottom: 16px;
+            display: grid;
+            gap: 10px;
+            z-index: 9999;
+            width: min(360px, calc(100vw - 32px));
+        }
+
+        .toast {
+            border: 1px solid var(--stroke);
+            background: linear-gradient(180deg, rgba(0, 0, 0, .35), rgba(0, 0, 0, .20));
+            border-radius: 16px;
+            padding: 12px 12px;
+            box-shadow: 0 12px 30px rgba(0, 0, 0, .35);
+            display: grid;
+            gap: 6px;
+            animation: pop .18s ease;
+            backdrop-filter: blur(10px);
+        }
+
+        @keyframes pop {
+            from {
+                transform: translateY(6px);
+                opacity: 0;
+            }
+
+            to {
+                transform: translateY(0);
+                opacity: 1;
+            }
+        }
+
+        .toast .top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        .toast .kind {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            font-weight: 750;
+            font-size: 13px;
+        }
+
+        .toast .msg {
+            font-size: 13px;
+            color: var(--text);
+        }
+
+        .toast .x {
+            cursor: pointer;
+            border: 1px solid var(--stroke);
+            background: rgba(255, 255, 255, .06);
+            color: var(--text);
+            border-radius: 10px;
+            padding: 6px 10px;
+            font-weight: 700;
+        }
+
+        .toast.info .kind .dot {
+            background: var(--primary);
+        }
+
+        .toast.success .kind .dot {
+            background: var(--ok);
+        }
+
+        .toast.error .kind .dot {
+            background: var(--danger);
+        }
+
+        .toast.warn .kind .dot {
+            background: var(--warn);
+        }
+
+        /* Mobile */
+        @media (max-width: 720px) {
+            .field input {
+                min-width: 160px;
+                width: 100%;
+            }
+
+            .toolbar .left,
+            .toolbar .right {
+                width: 100%;
+            }
+
+            #gallery {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+
+            .photo-card img {
+                height: 130px;
+            }
+
+            .toasts {
+                left: 16px;
+                right: 16px;
+                width: auto;
+            }
+        }
+
+        @media (max-width: 380px) {
+            #gallery {
+                grid-template-columns: 1fr;
+            }
+
+            .photo-card img {
+                height: 180px;
+            }
+        }
+
+        pre#log::-webkit-scrollbar,
+        body::-webkit-scrollbar {
+            width: 10px;
+        }
+
+        pre#log::-webkit-scrollbar-thumb,
+        body::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, .18);
+            border-radius: 999px;
+        }
+
+        /* не даём странице расширяться по горизонтали */
+        html,
+        body {
+            max-width: 100%;
+            overflow-x: hidden;
+            /* или clip */
+        }
+
+        /* критично для flex: разрешаем сжимать содержимое */
+        .panel,
+        .app,
+        .row,
+        .toolbar,
+        .logbar,
+        .progress-wrap {
+            min-width: 0;
+        }
+
+        /* прогресс: гарантируем, что текст статуса не раздует строку */
+        .progress-wrap {
+            width: 100%;
+            min-width: 0;
+        }
+
+        .progress {
+            flex: 1 1 260px;
+            /* может сжиматься */
+            min-width: 0;
+        }
+
+        .progress-meta {
+            flex: 0 1 360px;
+            /* может сжиматься */
+            min-width: 0;
+            max-width: 100%;
+            overflow: hidden;
+            /* чтобы не расширял layout */
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            /* по умолчанию — в одну строку с троеточием */
+        }
+
+        /* на мобильном лучше переносить статус вниз */
+        @media (max-width: 720px) {
+            .progress-meta {
+                flex: 1 1 100%;
+                white-space: normal;
+                /* можно переносить */
+                overflow-wrap: anywhere;
+                /* ломаем длинные куски */
+            }
+        }
+
+        /* лог: тоже не расширяет страницу */
+        pre#log {
+            max-width: 100%;
+            overflow-x: auto;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+            word-break: break-word;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="app">
+        <header class="app-header">
+            <div class="title">
+                <h1>Google Photos → Upload на сервер</h1>
+                <p class="subtitle">Тосты, прогресс, поиск, быстрая галерея, lazy превью, локальная выгрузка выделенных.
+                </p>
+            </div>
+
+            <div class="chip-row">
+                <div class="chip" title="Состояние авторизации">
+                    <span id="authDot" class="dot warn"></span>
+                    <span id="authState">Не авторизован</span>
+                </div>
+                <div class="chip" title="Состояние сессии Picker">
+                    <span id="sessDot" class="dot"></span>
+                    <span id="sessState">Сессия: нет</span>
+                </div>
+                <div class="chip" title="Счётчики">
+                    <span class="dot"></span>
+                    <span>Выбрано: <strong id="pickedCount">0</strong></span>
+                </div>
+            </div>
+        </header>
+
+        <section class="panel" id="stepsPanel">
+            <h2>Шаги</h2>
+            <p class="hint">1) Авторизация → 2) Открыть Picker → 3) Скачать и отправить на сервер</p>
+
+            <div class="row">
+                <button id="authBtn">Войти и выдать доступ</button>
+                <button id="pickerBtn" disabled>Открыть Google Photos Picker</button>
+                <button id="downloadBtn" disabled>Скачать и отправить на сервер</button>
+            </div>
+
+            <div id="progressWrap" class="progress-wrap" aria-live="polite">
+                <div class="progress">
+                    <div class="bar" id="progressBar"></div>
+                </div>
+                <div class="progress-meta" id="progressMeta">—</div>
+            </div>
+        </section>
+
+        <section class="panel">
+            <h2>
+                <span>Галерея (сервер)</span>
+                <span class="badge"><span class="dot"></span> Фото: <strong id="photoCount">0</strong> · Выделено:
+                    <strong id="selectedCount">0</strong></span>
+            </h2>
+
+            <div class="toolbar">
+                <div class="left">
+                    <button id="loadGalleryBtn">Загрузить / Обновить</button>
+                    <button id="closeGalleryBtn" style="display:none;">Закрыть</button>
+                    <button id="deleteSelectedBtn" style="color: inherit;" disabled>Удалить выделенные (0)</button>
+                </div>
+
+                <div class="right">
+                    <button id="downloadLocalBtn" class="btn-ghost" disabled>Скачать выделенные</button>
+
+                    <div class="field" title="Фильтр по имени файла (локально)">
+                        <span style="opacity:.75;">🔎</span>
+                        <input id="searchInput" type="text" placeholder="Поиск по имени файла…" />
+                    </div>
+
+                    <button id="selectAllBtn" class="btn-ghost" disabled>Выделить всё</button>
+                    <button id="clearSelBtn" class="btn-ghost" disabled>Снять выделение</button>
+                </div>
+            </div>
+
+            <div id="gallery"></div>
+        </section>
+
+        <section class="panel">
+            <h2>Лог</h2>
+            <div class="logbar">
+                <div class="badge"><span class="dot"></span> Строк: <strong id="logLines">0</strong></div>
+                <div class="row">
+                    <button id="copyLogBtn" class="btn-ghost">Копировать лог</button>
+                    <button id="clearLogBtn" class="btn-ghost">Очистить лог</button>
+                </div>
+            </div>
+            <pre id="log"></pre>
+        </section>
+    </div>
+
+    <div class="toasts" id="toasts"></div>
+
+    <script>
+        // ====== CONFIG ======
+        const CLIENT_ID = '223179733991-17pcoo1q1pfalui4pc5rvhq4cv4h79p9.apps.googleusercontent.com';
+        const SCOPE = 'https://www.googleapis.com/auth/photospicker.mediaitems.readonly';
+
+        // ====== STATE ======
+        let tokenClient;
+        let accessToken = null;
+        let sessionId = null;
+        let pickedItems = [];
+
+        // Gallery state
+        let allPhotos = [];
+        let selectedPhotos = new Set();
+        let cardMap = new Map(); // filename -> {card, checkbox, img}
+        let activeFilter = "";
+
+        // Lazy loading observer
+        let imgObserver = null;
+
+        // ====== UI REFS ======
+        const el = (id) => document.getElementById(id);
+        const logEl = el('log');
+
+        const authDot = el('authDot');
+        const authState = el('authState');
+        const sessDot = el('sessDot');
+        const sessState = el('sessState');
+        const pickedCount = el('pickedCount');
+
+        const progressWrap = el('progressWrap');
+        const progressBar = el('progressBar');
+        const progressMeta = el('progressMeta');
+
+        const photoCount = el('photoCount');
+        const selectedCount = el('selectedCount');
+
+        const toastsEl = el('toasts');
+
+        const authBtn = el('authBtn');
+        const pickerBtn = el('pickerBtn');
+        const downloadBtn = el('downloadBtn');
+
+        const loadGalleryBtn = el('loadGalleryBtn');
+        const closeGalleryBtn = el('closeGalleryBtn');
+        const deleteSelectedBtn = el('deleteSelectedBtn');
+
+        const downloadLocalBtn = el('downloadLocalBtn');
+
+        const searchInput = el('searchInput');
+        const selectAllBtn = el('selectAllBtn');
+        const clearSelBtn = el('clearSelBtn');
+
+        const copyLogBtn = el('copyLogBtn');
+        const clearLogBtn = el('clearLogBtn');
+        const logLinesEl = el('logLines');
+
+        // ====== UTIL: Toasts ======
+        function toast(kind, message, title = null, ttl = 3500) {
+            const node = document.createElement('div');
+            node.className = `toast ${kind || 'info'}`;
+
+            const top = document.createElement('div');
+            top.className = 'top';
+
+            const kindEl = document.createElement('div');
+            kindEl.className = 'kind';
+            const dot = document.createElement('span');
+            dot.className = 'dot';
+            const text = document.createElement('span');
+            text.textContent = title || (kind === 'success' ? 'Готово' :
+                kind === 'error' ? 'Ошибка' :
+                    kind === 'warn' ? 'Внимание' : 'Инфо');
+
+            kindEl.appendChild(dot);
+            kindEl.appendChild(text);
+
+            const x = document.createElement('button');
+            x.className = 'x';
+            x.type = 'button';
+            x.textContent = '✕';
+            x.onclick = () => node.remove();
+
+            top.appendChild(kindEl);
+            top.appendChild(x);
+
+            const msg = document.createElement('div');
+            msg.className = 'msg';
+            msg.textContent = message;
+
+            node.appendChild(top);
+            node.appendChild(msg);
+
+            toastsEl.appendChild(node);
+
+            if (ttl > 0) {
+                setTimeout(() => {
+                    if (node.isConnected) node.remove();
+                }, ttl);
+            }
+        }
+
+        // ====== UTIL: Logging ======
+        let logLines = 0;
+        const LOG_MAX_LINES = 2000;
+
+        function nowTime() {
+            const d = new Date();
+            const hh = String(d.getHours()).padStart(2, '0');
+            const mm = String(d.getMinutes()).padStart(2, '0');
+            const ss = String(d.getSeconds()).padStart(2, '0');
+            return `${hh}:${mm}:${ss}`;
+        }
+
+        function softWrapLongTokens(s, n = 120) {
+            // вставляем zero-width space в очень длинные последовательности без пробелов
+            return String(s).replace(new RegExp(`(\\S{${n}})`, 'g'), '$1\u200b');
+        }
+
+        function log(msg, level = 'info', showToast = false) {
+            const prefix = `[${nowTime()}]`;
+            const safeMsg = softWrapLongTokens(msg);
+            const line = `${prefix} ${safeMsg}`;
+
+            logEl.textContent += line + '\n';
+            logLines++;
+            logLinesEl.textContent = String(logLines);
+
+            if (logLines > LOG_MAX_LINES) {
+                const lines = logEl.textContent.split('\n');
+                const trimmed = lines.slice(lines.length - LOG_MAX_LINES - 1).join('\n');
+                logEl.textContent = trimmed;
+                logLines = (trimmed.match(/\n/g) || []).length;
+                logLinesEl.textContent = String(logLines);
+            }
+
+            logEl.scrollTop = logEl.scrollHeight;
+
+            if (showToast) toast(level === 'info' ? 'info' : level, msg);
+        }
+
+        // ====== UTIL: Buttons busy state ======
+        function setButtonLoading(btn, loading, label = null) {
+            if (!btn) return;
+
+            if (loading) {
+                if (!btn.dataset.origText) btn.dataset.origText = btn.textContent;
+                btn.disabled = true;
+                btn.innerHTML = `<span class="spinner"></span><span>${label || btn.dataset.origText}</span>`;
+            } else {
+                const orig = btn.dataset.origText || btn.textContent;
+                btn.innerHTML = orig;
+            }
+        }
+
+        function setProgress(show, pct = 0, meta = '—') {
+            if (show) {
+                progressWrap.classList.add('show');
+                progressBar.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+                progressMeta.textContent = meta;
+            } else {
+                progressWrap.classList.remove('show');
+                progressBar.style.width = '0%';
+                progressMeta.textContent = '—';
+            }
+        }
+
+        function setAuthState(isAuthed) {
+            authDot.className = `dot ${isAuthed ? 'ok' : 'warn'}`;
+            authState.textContent = isAuthed ? 'Авторизован' : 'Не авторизован';
+        }
+
+        function setSessionState(stateText, kind = '') {
+            sessDot.className = `dot ${kind || ''}`;
+            sessState.textContent = stateText;
+        }
+
+        // ====== LAZY IMAGE OBSERVER ======
+        function ensureObserver() {
+            if (imgObserver) return imgObserver;
+
+            imgObserver = new IntersectionObserver((entries) => {
+                for (const e of entries) {
+                    if (!e.isIntersecting) continue;
+                    const img = e.target;
+                    const src = img.dataset.src;
+                    if (src) {
+                        img.src = src;
+                        delete img.dataset.src;
+                    }
+                    img.classList.remove('is-placeholder');
+                    imgObserver.unobserve(img);
+                }
+            }, {
+                root: null,
+                rootMargin: '200px',
+                threshold: 0.01
+            });
+
+            return imgObserver;
+        }
+
+        // Небольшой SVG-плейсхолдер
+        const PLACEHOLDER_SVG = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`
+      <svg xmlns="http://www.w3.org/2000/svg" width="600" height="400">
+        <defs>
+          <linearGradient id="g" x1="0" x2="1">
+            <stop offset="0" stop-color="rgba(255,255,255,0.06)"/>
+            <stop offset="0.5" stop-color="rgba(255,255,255,0.10)"/>
+            <stop offset="1" stop-color="rgba(255,255,255,0.06)"/>
+          </linearGradient>
+        </defs>
+        <rect width="100%" height="100%" fill="rgba(0,0,0,0.05)"/>
+        <rect x="-200" y="0" width="200" height="400" fill="url(#g)">
+          <animate attributeName="x" from="-200" to="800" dur="1.2s" repeatCount="indefinite"/>
+        </rect>
+      </svg>
+    `);
+
+        // ====== APP INIT ======
+        window.onload = () => {
+            setAuthState(false);
+            setSessionState('Сессия: нет');
+
+            const interval = setInterval(() => {
+                if (!window.google || !google.accounts || !google.accounts.oauth2) return;
+                clearInterval(interval);
+
+                tokenClient = google.accounts.oauth2.initTokenClient({
+                    client_id: CLIENT_ID,
+                    scope: SCOPE,
+                    callback: (response) => {
+                        if (response.error) {
+                            log('Ошибка получения токена: ' + response.error, 'error', true);
+                            setAuthState(false);
+                            return;
+                        }
+                        accessToken = response.access_token;
+                        setAuthState(true);
+                        log('Access token получен', 'success', true);
+                        pickerBtn.disabled = false;
+                    }
+                });
+
+                authBtn.onclick = () => tokenClient.requestAccessToken({ prompt: 'consent' });
+
+                pickerBtn.onclick = createSessionAndOpenPicker;
+                downloadBtn.onclick = downloadAndUpload;
+
+                loadGalleryBtn.onclick = loadGallery;
+                closeGalleryBtn.onclick = closeGallery;
+                deleteSelectedBtn.onclick = deleteSelected;
+
+                downloadLocalBtn.onclick = downloadSelectedLocal;
+
+                searchInput.addEventListener('input', () => {
+                    activeFilter = (searchInput.value || '').trim().toLowerCase();
+                    renderGallery();
+                });
+
+                selectAllBtn.onclick = () => {
+                    const visible = getFilteredPhotos();
+                    visible.forEach(fn => selectedPhotos.add(fn));
+                    syncSelectionUI();
+                    updateDeleteButton();
+                    toast('success', `Выделено: ${selectedPhotos.size}`);
+                };
+
+                clearSelBtn.onclick = () => {
+                    selectedPhotos.clear();
+                    syncSelectionUI();
+                    updateDeleteButton();
+                };
+
+                copyLogBtn.onclick = async () => {
+                    try {
+                        await navigator.clipboard.writeText(logEl.textContent || '');
+                        toast('success', 'Лог скопирован');
+                    } catch (e) {
+                        toast('error', 'Не удалось скопировать лог (проверь HTTPS/разрешения)');
+                    }
+                };
+
+                clearLogBtn.onclick = () => {
+                    logEl.textContent = '';
+                    logLines = 0;
+                    logLinesEl.textContent = '0';
+                    toast('info', 'Лог очищен');
+                };
+
+            }, 200);
+        };
+
+        // ====== PICKER FLOW ======
+        async function createSessionAndOpenPicker() {
+            if (!accessToken) {
+                log('Нет accessToken, сначала нажмите "Войти и выдать доступ"', 'warn', true);
+                return;
+            }
+
+            setButtonLoading(pickerBtn, true, 'Создаю сессию…');
+
+            const body = { pickingConfig: { maxItemCount: '2000' } };
+
+            try {
+                const resp = await fetch('https://photospicker.googleapis.com/v1/sessions', {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': 'Bearer ' + accessToken,
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(body)
+                });
+
+                const data = await resp.json();
+                if (!resp.ok) {
+                    log('sessions.create error:\n' + JSON.stringify(data, null, 2), 'error', true);
+                    setSessionState('Сессия: ошибка', 'err');
+                    return;
+                }
+
+                sessionId = data.id;
+                let pickerUri = data.pickerUri + '/autoclose';
+
+                setSessionState('Сессия: создана', 'ok');
+                log('Создана сессия: ' + sessionId, 'success', true);
+                log('Открываем Picker в новой вкладке');
+                window.open(pickerUri, '_blank');
+
+                downloadBtn.disabled = false;
+                toast('info', 'Выбери фото в Picker и вернись сюда');
+            } catch (e) {
+                log('Ошибка создания сессии: ' + e, 'error', true);
+                setSessionState('Сессия: ошибка', 'err');
+            } finally {
+                pickerBtn.disabled = !accessToken;
+                setButtonLoading(pickerBtn, false);
+            }
+        }
+
+        async function waitForMediaItemsSet(maxTries = 20, delayMs = 3000) {
+            for (let i = 0; i < maxTries; i++) {
+                const r = await fetch('https://photospicker.googleapis.com/v1/sessions/' + encodeURIComponent(sessionId), {
+                    headers: { 'Authorization': 'Bearer ' + accessToken }
+                });
+                const d = await r.json();
+                if (!r.ok) {
+                    log('sessions.get error:\n' + JSON.stringify(d, null, 2), 'error', true);
+                    throw new Error('sessions.get error');
+                }
+                if (d.mediaItemsSet) { log('mediaItemsSet = true'); return; }
+                log('mediaItemsSet = false, ждём...');
+                await new Promise(res => setTimeout(res, delayMs));
+            }
+            throw new Error('Не дождались mediaItemsSet');
+        }
+
+        async function fetchPickedMediaItems() {
+            let allItems = [];
+            let pageToken = null;
+
+            do {
+                let url = 'https://photospicker.googleapis.com/v1/mediaItems?sessionId=' + encodeURIComponent(sessionId) + '&pageSize=100';
+                if (pageToken) url += '&pageToken=' + encodeURIComponent(pageToken);
+
+                log('Запрашиваем страницу mediaItems...');
+                const resp = await fetch(url, { headers: { 'Authorization': 'Bearer ' + accessToken } });
+                const data = await resp.json();
+
+                if (!resp.ok) {
+                    log('mediaItems.list error:\n' + JSON.stringify(data, null, 2), 'error', true);
+                    throw new Error('mediaItems.list error');
+                }
+
+                const items = data.mediaItems || [];
+                allItems = allItems.concat(items);
+                log(`Получено ${items.length} элементов (всего ${allItems.length})`);
+
+                pageToken = data.nextPageToken;
+            } while (pageToken);
+
+            return allItems;
+        }
+
+        async function downloadAndUpload() {
+            if (!sessionId) { log('Сначала создайте сессию и откройте Picker', 'warn', true); return; }
+            if (!accessToken) { log('Нет accessToken', 'warn', true); return; }
+
+            setButtonLoading(downloadBtn, true, 'Обрабатываю…');
+            authBtn.disabled = true;
+            pickerBtn.disabled = true;
+
+            setProgress(true, 0, 'Ожидаем завершения выбора в Picker…');
+            log('Ожидаем завершения выбора в Picker...');
+
+            try {
+                await waitForMediaItemsSet();
+            } catch (e) {
+                log('Ошибка ожидания mediaItemsSet: ' + e, 'error', true);
+                setProgress(false);
+                cleanupAfterDownload();
+                return;
+            }
+
+            setProgress(true, 5, 'Получаем список выбранных…');
+            log('Получаем список выбранных элементов...');
+
+            try {
+                pickedItems = await fetchPickedMediaItems();
+            } catch (e) {
+                log('Ошибка получения mediaItems: ' + e, 'error', true);
+                setProgress(false);
+                cleanupAfterDownload();
+                return;
+            }
+
+            pickedCount.textContent = String(pickedItems.length);
+            log('Выбрано элементов: ' + pickedItems.length, 'info', true);
+
+            if (pickedItems.length === 0) {
+                log('Нечего скачивать', 'warn', true);
+                setProgress(false);
+                cleanupAfterDownload();
+                return;
+            }
+
+            let ok = 0;
+            let fail = 0;
+
+            for (let i = 0; i < pickedItems.length; i++) {
+                const item = pickedItems[i];
+                const pct = Math.round(((i) / pickedItems.length) * 100);
+                setProgress(true, pct, `Обработка ${i + 1}/${pickedItems.length} (успех: ${ok}, ошибка: ${fail})`);
+
+                try {
+                    await processAndUploadItem(item);
+                    ok++;
+                } catch (e) {
+                    fail++;
+                    log(`Ошибка по элементу ${item.id || '???'}: ` + e, 'error', true);
+                }
+            }
+
+            setProgress(true, 100, `Готово. Успех: ${ok}, Ошибка: ${fail}`);
+            toast('success', `Готово: успех ${ok}, ошибок ${fail}`);
+            log('Готово: все элементы обработаны (успешные и с ошибкой).');
+            setTimeout(() => setProgress(false), 1200);
+
+            cleanupAfterDownload();
+        }
+
+        function cleanupAfterDownload() {
+            setButtonLoading(downloadBtn, false);
+            authBtn.disabled = false;
+            pickerBtn.disabled = !accessToken;
+            downloadBtn.disabled = false;
+        }
+
+        async function processAndUploadItem(item) {
+            const id = item.id;
+
+            let filename = (item.mediaFile && item.mediaFile.filename) || (item.filename || (id + '.jpg'));
+            filename = filename.replace(/\.[^/.]+$/, "") + ".webp";
+
+            const baseUrl = item.mediaFile && item.mediaFile.baseUrl ? item.mediaFile.baseUrl : null;
+            if (!baseUrl) { log(`Нет baseUrl для item ${id}, пропускаем`, 'warn'); return; }
+
+            const downloadUrl = baseUrl + '=w1920-h1080-c-rw';
+
+            log(`Скачиваем ${filename} (${id})...`);
+            const imgResp = await fetch(downloadUrl, { headers: { 'Authorization': 'Bearer ' + accessToken } });
+
+            if (!imgResp.ok) {
+                const t = await imgResp.text();
+                log(`Ошибка скачивания ${id}: ${imgResp.status} ${imgResp.statusText} ${t}`, 'error', true);
+                throw new Error('download failed');
+            }
+
+            const blob = await imgResp.blob();
+
+            const formData = new FormData();
+            formData.append('file', blob, filename);
+            formData.append('google_media_item_id', id);
+
+            log(`Отправляем ${filename} на сервер...`);
+            const uploadResp = await fetch('/upload', { method: 'POST', body: formData });
+
+            if (!uploadResp.ok) {
+                const txt = await uploadResp.text();
+                log(`Ошибка загрузки ${filename}: ${uploadResp.status} ${txt}`, 'error', true);
+                throw new Error('upload failed');
+            }
+
+            log(`Файл ${filename} успешно загружен на сервер.`, 'success');
+        }
+
+        // ====== GALLERY ======
+        function showGallerySkeleton() {
+            const gallery = el('gallery');
+            gallery.innerHTML = '';
+            for (let i = 0; i < 10; i++) {
+                const sk = document.createElement('div');
+                sk.className = 'skeleton';
+                gallery.appendChild(sk);
+            }
+        }
+
+        async function loadGallery() {
+            log('Загружаем список фото...');
+            toast('info', 'Загружаю галерею…', null, 1800);
+
+            deleteSelectedBtn.disabled = true;
+            selectedPhotos.clear();
+            cardMap.clear();
+
+            showGallerySkeleton();
+            setButtonLoading(loadGalleryBtn, true, 'Загружаю…');
+
+            try {
+                const resp = await fetch('/api/photos');
+                if (!resp.ok) throw new Error('Failed to fetch photos');
+
+                const files = await resp.json();
+                allPhotos = Array.isArray(files) ? files : [];
+                photoCount.textContent = String(allPhotos.length);
+
+                closeGalleryBtn.style.display = 'inline-flex';
+                selectAllBtn.disabled = allPhotos.length === 0;
+                clearSelBtn.disabled = allPhotos.length === 0;
+
+                renderGallery();
+                updateDeleteButton();
+                log(`Загружено фото: ${allPhotos.length}`, 'success', true);
+
+            } catch (e) {
+                log('Ошибка загрузки галереи: ' + e, 'error', true);
+                el('gallery').innerHTML = '';
+            } finally {
+                setButtonLoading(loadGalleryBtn, false);
+                loadGalleryBtn.disabled = false;
+            }
+        }
+
+        function closeGallery() {
+            if (imgObserver) {
+                imgObserver.disconnect();
+                imgObserver = null;
+            }
+
+            el('gallery').innerHTML = '';
+            allPhotos = [];
+            selectedPhotos.clear();
+            cardMap.clear();
+
+            photoCount.textContent = '0';
+            selectedCount.textContent = '0';
+
+            deleteSelectedBtn.disabled = true;
+            closeGalleryBtn.style.display = 'none';
+
+            selectAllBtn.disabled = true;
+            clearSelBtn.disabled = true;
+            downloadLocalBtn.disabled = true;
+
+            log('Галерея закрыта и выгружена из памяти.', 'info', true);
+        }
+
+        function getFilteredPhotos() {
+            if (!activeFilter) return allPhotos;
+            return allPhotos.filter(fn => String(fn).toLowerCase().includes(activeFilter));
+        }
+
+        function renderGallery() {
+            const gallery = el('gallery');
+            gallery.innerHTML = '';
+            cardMap.clear();
+
+            if (imgObserver) {
+                imgObserver.disconnect();
+                imgObserver = null;
+            }
+
+            const files = getFilteredPhotos();
+            photoCount.textContent = String(files.length);
+
+            const frag = document.createDocumentFragment();
+            const observer = ensureObserver();
+
+            files.forEach(filename => {
+                const card = document.createElement('div');
+                card.className = 'photo-card';
+                if (selectedPhotos.has(filename)) card.classList.add('selected');
+
+                // Lazy: сначала placeholder, настоящий src в data-src
+                const img = document.createElement('img');
+                img.src = PLACEHOLDER_SVG;
+                img.dataset.src = '/assets/uploads/' + filename;
+                img.classList.add('is-placeholder');
+                img.alt = filename;
+                img.onclick = () => toggleSelection(filename);
+
+                observer.observe(img);
+
+                const meta = document.createElement('div');
+                meta.className = 'meta';
+
+                const name = document.createElement('div');
+                name.className = 'filename';
+                name.textContent = filename;
+
+                const checkbox = document.createElement('input');
+                checkbox.type = 'checkbox';
+                checkbox.checked = selectedPhotos.has(filename);
+                checkbox.onchange = () => toggleSelection(filename);
+
+                meta.appendChild(name);
+                meta.appendChild(checkbox);
+
+                card.appendChild(img);
+                card.appendChild(meta);
+
+                frag.appendChild(card);
+                cardMap.set(filename, { card, checkbox, img });
+            });
+
+            gallery.appendChild(frag);
+
+            closeGalleryBtn.style.display = 'inline-flex';
+            updateDeleteButton();
+            syncSelectionUI();
+        }
+
+        function syncSelectionUI() {
+            selectedCount.textContent = String(selectedPhotos.size);
+            const files = getFilteredPhotos();
+            selectAllBtn.disabled = files.length === 0;
+            clearSelBtn.disabled = selectedPhotos.size === 0;
+            downloadLocalBtn.disabled = selectedPhotos.size === 0;
+        }
+
+        function toggleSelection(filename) {
+            if (selectedPhotos.has(filename)) selectedPhotos.delete(filename);
+            else selectedPhotos.add(filename);
+
+            const ref = cardMap.get(filename);
+            if (ref) {
+                ref.card.classList.toggle('selected', selectedPhotos.has(filename));
+                ref.checkbox.checked = selectedPhotos.has(filename);
+            }
+
+            updateDeleteButton();
+            syncSelectionUI();
+        }
+
+        function updateDeleteButton() {
+            deleteSelectedBtn.disabled = selectedPhotos.size === 0;
+            deleteSelectedBtn.textContent = `Удалить выделенные (${selectedPhotos.size})`;
+            selectedCount.textContent = String(selectedPhotos.size);
+            downloadLocalBtn.disabled = selectedPhotos.size === 0;
+        }
+
+        async function deleteSelected() {
+            const toDelete = Array.from(selectedPhotos);
+            if (toDelete.length === 0) return;
+
+            if (!confirm(`Удалить ${toDelete.length} фото?`)) return;
+
+            log(`Удаляем ${toDelete.length} фото...`);
+            setButtonLoading(deleteSelectedBtn, true, 'Удаляю…');
+
+            try {
+                const resp = await fetch('/api/delete_photos', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ filenames: toDelete })
+                });
+
+                if (!resp.ok) throw new Error('Delete request failed');
+
+                const result = await resp.json();
+
+                if (result.errors && result.errors.length > 0) {
+                    log('Ошибки при удалении:\n' + result.errors.join('\n'), 'warn', true);
+                    toast('warn', `Удаление: часть файлов с ошибками (${result.errors.length})`);
+                }
+
+                const deletedCount = (result.deleted || []).length;
+                log(`Удалено: ${deletedCount}`, 'success', true);
+                toast('success', `Удалено: ${deletedCount}`);
+
+                await loadGallery();
+
+            } catch (e) {
+                log('Ошибка при удалении: ' + e, 'error', true);
+            } finally {
+                setButtonLoading(deleteSelectedBtn, false);
+                updateDeleteButton();
+            }
+        }
+
+        // ====== DOWNLOAD SELECTED (CLIENT ONLY) ======
+        async function downloadSelectedLocal() {
+            const files = Array.from(selectedPhotos);
+            if (files.length === 0) return;
+
+            toast('info', `Скачиваю ${files.length} файл(ов)…`);
+            log(`Клиентская загрузка: ${files.length} файл(ов)`);
+
+            setButtonLoading(downloadLocalBtn, true, 'Скачиваю…');
+            setProgress(true, 0, `Скачивание 0/${files.length}`);
+
+            // Важно: браузер может блокировать множественные download, но обычно разрешает если это по клику
+            // Делаем последовательно, чтобы не разорвать память/сеть
+            let ok = 0;
+            let fail = 0;
+
+            try {
+                for (let i = 0; i < files.length; i++) {
+                    const filename = files[i];
+                    const pct = Math.round((i / files.length) * 100);
+                    setProgress(true, pct, `Скачивание ${i + 1}/${files.length} (успех: ${ok}, ошибка: ${fail})`);
+
+                    try {
+                        await downloadOneFile(filename);
+                        ok++;
+                    } catch (e) {
+                        fail++;
+                        log(`Ошибка скачивания ${filename}: ${e}`, 'error', true);
+                    }
+                }
+
+                setProgress(true, 100, `Готово: скачано ${ok}, ошибок ${fail}`);
+                toast(fail ? 'warn' : 'success', `Скачано: ${ok} · Ошибок: ${fail}`);
+                setTimeout(() => setProgress(false), 1200);
+
+            } finally {
+                setButtonLoading(downloadLocalBtn, false);
+                downloadLocalBtn.disabled = selectedPhotos.size === 0;
+            }
+        }
+
+        async function downloadOneFile(filename) {
+            // Если нужно — можно добавить cache-bust: ?t=...
+            const url = '/assets/uploads/' + encodeURIComponent(filename);
+
+            // Берём blob чтобы гарантировать download с корректным именем
+            const resp = await fetch(url);
+            if (!resp.ok) throw new Error(`${resp.status} ${resp.statusText}`);
+
+            const blob = await resp.blob();
+            const blobUrl = URL.createObjectURL(blob);
+
+            // Триггерим скачивание
+            const a = document.createElement('a');
+            a.href = blobUrl;
+            a.download = filename;
+            a.style.display = 'none';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+
+            // Дадим браузеру мгновение на старт
+            await new Promise(r => setTimeout(r, 120));
+
+            URL.revokeObjectURL(blobUrl);
+            log(`Скачан: ${filename}`, 'success');
+        }
+    </script>
+</body>
+
+</html>

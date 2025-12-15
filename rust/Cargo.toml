@@ -1,0 +1,17 @@
+[package]
+name = "photo_weather_app"
+version = "1.0.0"
+edition = "2021"
+
+[dependencies]
+chrono = "0.4"
+eframe = "0.33"
+egui = "0.33"
+egui_extras = { version = "0.33", features = ["all_loaders"] }
+gtk = { version = "0.18", features = ["v3_24"] }
+image = "0.25"
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", features = ["json"] }
+regex = "1"

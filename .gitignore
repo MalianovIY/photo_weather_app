@@ -1,0 +1,31 @@
+# OS & IDEs
+.DS_Store
+.idea/
+.vscode/
+
+# Build Artifacts
+build/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.venv*/
+env/
+venv/
+
+# Rust
+rust/target/
+# Cargo.lock
+
+# Secrets & Configuration
+secrets/
+.env
+*.env
+*.pem
+*.key
+client_secret.json
+
+# Assets (if generated or local only)
+assets/uploads/
+# assets/wind_dirs/ # Uncomment if generated in source tree

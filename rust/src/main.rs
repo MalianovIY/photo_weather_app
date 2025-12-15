@@ -1,0 +1,451 @@
+use chrono::{Local, Timelike};
+use eframe::{egui, NativeOptions};
+use egui::Event;
+use egui::ViewportBuilder;
+
+use gtk::gdk::Display;
+use gtk::prelude::MonitorExt;
+use image::{imageops::FilterType, GenericImageView};
+use std::ffi::OsStr;
+use std::fs;
+use std::path::Path;
+// for system calls
+// to launch in background
+use tokio::runtime::Runtime;
+mod weather;
+use crate::weather::CurrentWeather;
+
+// -----------------------------------------------
+// Global parameters
+// -----------------------------------------------
+const PHOTO_UPDATE: u32 = 10; // in seconds
+const WEATHER_UPDATE: u32 = 30; // in minutes
+const PHOTO_SCAN_INTERVAL: f64 = 600.0; // 10 minutes scan
+
+
+fn get_screen_size() -> [f64; 2] {
+    if let Some(display) = Display::default() {
+        if let Some(monitor) = display.primary_monitor() {
+            let geometry = monitor.geometry();
+            return [geometry.width() as f64, geometry.height() as f64];
+        }
+    }
+    // Default fallback screen size
+    [100.0, 100.0]
+}
+
+fn shadowed_button(label: &str) -> egui::Button<'_> {
+    egui::Button::new(egui::RichText::new(label).size(32.0))
+        .fill(egui::Color32::from_rgba_premultiplied(0, 0, 0, 64)) // Slightly transparent background
+        .wrap()
+}
+
+fn main() -> Result<(), eframe::Error> {
+    // Initialize GTK (this also initializes GDK)
+    gtk::init().expect("Failed to initialize GTK");
+
+    // Fetch screen size dynamically
+    let screen_size = get_screen_size();
+
+    let options = NativeOptions {
+        viewport: ViewportBuilder::default()
+            .with_inner_size(egui::Vec2::new(
+                screen_size[0] as f32,
+                screen_size[1] as f32,
+            ))
+            .with_fullscreen(true)
+            .with_decorations(false),
+        ..Default::default()
+    };
+
+    eframe::run_native(
+        "Photo Viewer",
+        options,
+        Box::new(|cc| {
+            egui_extras::install_image_loaders(&cc.egui_ctx);
+            Ok(Box::new(PhotoApp::new()))
+        }),
+    )
+}
+
+#[derive(Default)]
+struct PhotoApp {
+    photos: Vec<String>,
+    current_photo_index: usize,
+    current_texture: Option<egui::TextureHandle>,
+    // Track which photo is actually loaded in the texture to avoid reloading
+    loaded_photo_path: Option<String>,
+    
+    window_size: [u32; 2],
+    weather_data: Option<CurrentWeather>,
+    
+    // Config
+    uploads_path: String,
+    wind_dirs_path: String,
+    weather_box: String,
+    weather_target: (f64, f64),
+    
+    // State
+    last_photo_scan: f64,
+}
+
+impl eframe::App for PhotoApp {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        ctx.request_repaint_after_secs(1.0); // update each second for time
+
+        let screen_rect = ctx.input(|i| i.viewport_rect());
+        self.window_size = [screen_rect.width() as u32, screen_rect.height() as u32];
+
+        let local_time = Local::now();
+
+        // Update photo every PHOTO_UPDATE seconds
+        if local_time.second() % PHOTO_UPDATE == 0 {
+            if !self.photos.is_empty() {
+                if self.current_photo_index + 1 < self.photos.len() {
+                    self.current_photo_index += 1;
+                } else {
+                    self.current_photo_index = 0;
+                }
+            }
+        }
+
+        // Update weather every WEATHER_UPDATE minutes OR if not yet loaded
+        if (local_time.minute() % WEATHER_UPDATE == 0 && local_time.second() == 0)
+            || self.weather_data.is_none()
+        {
+            self.fetch_weather_data();
+        }
+
+        // Scan for new photos every 10 minutes
+        let timestamp = local_time.timestamp() as f64;
+        if timestamp - self.last_photo_scan > PHOTO_SCAN_INTERVAL {
+            self.scan_for_new_photos();
+            // Update last scan time
+            self.last_photo_scan = timestamp;
+        }
+
+        // --- Keyboard Input ---
+        for event in &ctx.input(|input| input.events.clone()) {
+            if let Event::Key { key, pressed, .. } = event {
+                if *pressed {
+                     match key {
+                        egui::Key::Escape => {
+                            ctx.request_repaint();
+                            std::process::exit(0);
+                        },
+                        egui::Key::ArrowLeft => {
+                             if !self.photos.is_empty() {
+                                if self.current_photo_index > 0 {
+                                    self.current_photo_index -= 1;
+                                } else {
+                                    self.current_photo_index = self.photos.len() - 1;
+                                }
+                            }
+                        },
+                        egui::Key::ArrowRight => {
+                             if !self.photos.is_empty() {
+                                if self.current_photo_index + 1 < self.photos.len() {
+                                    self.current_photo_index += 1;
+                                } else {
+                                    self.current_photo_index = 0;
+                                }
+                            }
+                        },
+                        _ => {}
+                     }
+                }
+            }
+        }
+
+        // --- Ensure Current Image is Loaded ---
+        // If we have photos, make sure the current one is loaded into the texture
+        if !self.photos.is_empty() {
+            let target_path = &self.photos[self.current_photo_index];
+            
+            // Check if we need to load/reload
+            let needs_load = match &self.loaded_photo_path {
+                Some(path) => path != target_path,
+                None => true,
+            };
+
+            if needs_load {
+                self.load_photo(ctx, target_path.clone());
+            }
+        }
+
+
+        egui::CentralPanel::default().show(ctx, |ui| {
+            if self.photos.is_empty() {
+                 self.scan_for_new_photos();
+                if self.photos.is_empty() {
+                    ui.label(format!("No photos found in the {} directory.", self.uploads_path));
+                    return;
+                }
+            }
+
+            // --- Display Image ---
+            if let Some(texture) = &self.current_texture {
+                ui.scope_builder(egui::UiBuilder::new().max_rect(screen_rect), |ui| {
+                    ui.image(texture);
+                });
+            }
+
+            // --- UI Navigation Buttons ---
+             ui.scope_builder(egui::UiBuilder::new().max_rect(screen_rect), |ui| {
+                if ui
+                    .put(
+                        egui::Rect::from_min_max(
+                            egui::pos2(screen_rect.left() + 5.0, screen_rect.center().y - 20.0),
+                            egui::pos2(screen_rect.left() + 65.0, screen_rect.center().y + 20.0),
+                        ),
+                        shadowed_button("<"),
+                    )
+                    .clicked()
+                {
+                   if !self.photos.is_empty() {
+                        if self.current_photo_index > 0 {
+                            self.current_photo_index -= 1;
+                        } else {
+                            self.current_photo_index = self.photos.len() - 1;
+                        }
+                    }
+                }
+
+                if ui
+                    .put(
+                        egui::Rect::from_min_max(
+                            egui::pos2(screen_rect.right() - 65.0, screen_rect.center().y - 20.0),
+                            egui::pos2(screen_rect.right() - 5.0, screen_rect.center().y + 20.0),
+                        ),
+                        shadowed_button(">"),
+                    )
+                    .clicked()
+                {
+                    if !self.photos.is_empty() {
+                        if self.current_photo_index + 1 < self.photos.len() {
+                            self.current_photo_index += 1;
+                        } else {
+                            self.current_photo_index = 0;
+                        }
+                    }
+                }
+            });
+
+            // Display current time and weather
+            self.render_info_panel(ui, screen_rect, &local_time);
+        });
+    }
+}
+
+impl PhotoApp {
+    fn new() -> Self {
+        // Default python path assuming running from build dir and venv is set up
+        let uploads_path = std::env::var("APP_UPLOADS_DIR").unwrap_or_else(|_| "assets/uploads".to_string());
+        let wind_dirs_path = std::env::var("APP_WIND_DIRS_DIR").unwrap_or_else(|_| "assets/wind_dirs".to_string());
+        
+        let weather_box = std::env::var("APP_WEATHER_MAP_BOX").unwrap_or_else(|_| "76.88,43.21,76.96,43.24".to_string());
+        let weather_target_str = std::env::var("APP_WEATHER_TARGET_PLACE").unwrap_or_else(|_| "43.2389,76.8897".to_string());
+        
+        let parts: Vec<&str> = weather_target_str.split(',').collect();
+        let weather_target = if parts.len() == 2 {
+            (parts[0].trim().parse().unwrap_or(43.2389), parts[1].trim().parse().unwrap_or(76.8897))
+        } else {
+            (43.2389, 76.8897)
+        };
+
+        Self {
+            uploads_path,
+            wind_dirs_path,
+            weather_box,
+            weather_target,
+            last_photo_scan: 0.0,
+            ..Default::default()
+        }
+    }
+    
+    fn render_info_panel(&self, ui: &mut egui::Ui, screen_rect: egui::Rect, local_time: &chrono::DateTime<Local>) {
+         let current_time = local_time.format("%H:%M:%S").to_string();
+            ui.scope_builder(
+                egui::UiBuilder::new().max_rect(egui::Rect::from_min_max(
+                    egui::pos2(screen_rect.right() - 650.0, screen_rect.top() + 50.0),
+                    egui::pos2(screen_rect.right() - 110.0, screen_rect.top() + 150.0),
+                )),
+                |ui| {
+                    ui.label(
+                        egui::RichText::new(format!("{}\n", current_time))
+                            .size(48.0)
+                            .strong()
+                            .color(egui::Color32::WHITE)
+                            .background_color(egui::Color32::from_rgba_premultiplied(0, 0, 0, 128)),
+                    );
+                    if let Some(weather) = &self.weather_data {
+                         // Weather formatting helper closure or block could go here, 
+                         // but keeping it inline for minimal diff if possible, 
+                         // though formatted clearly.
+                         
+                         let bg_color = egui::Color32::from_rgba_premultiplied(0, 0, 0, 128);
+                         let text_color = egui::Color32::WHITE;
+
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "{}, {}°C",
+                                weather.condition.clone().unwrap_or_else(|| "--".to_string()),
+                                weather.temperature.unwrap_or(-99.0)
+                            ))
+                            .size(32.0).strong().color(text_color).background_color(bg_color),
+                        );
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "AQI: {}, PM2.5 {}µg/m³",
+                                weather.aqi.unwrap_or(0),
+                                weather.concentration.unwrap_or(0.0)
+                            ))
+                            .size(32.0).strong().color(text_color).background_color(bg_color),
+                        );
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "Humidity: {}%",
+                                weather.humidity.unwrap_or(0)
+                            ))
+                            .size(32.0).strong().color(text_color).background_color(bg_color),
+                        );
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "Pressure: {} mmHg",
+                                weather.pressure.unwrap_or(0.0)
+                            ))
+                            .size(32.0).strong().color(text_color).background_color(bg_color),
+                        );
+                        ui.horizontal(|ui| {
+                            if let Some(wind) = &weather.wind {
+                                if let Ok(cwd) = std::env::current_dir() {
+                                    let dir_int = wind.direction.unwrap_or(0.0) as u16; 
+                                    let path = cwd.join(&self.wind_dirs_path).join(format!("{}.svg", dir_int));
+                                    if let Ok(bytes) = fs::read(&path) {
+                                        ui.add(egui::Image::from_bytes(format!("bytes://{}.svg", dir_int), bytes).fit_to_original_size(1.0));
+                                    }
+                                }
+                            }
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "{} m/s",
+                                    weather.wind.as_ref().map(|w| w.speed.unwrap_or(0.0)).unwrap_or(0.0)
+                                ))
+                                .size(32.0).strong().line_height(Some(32.0)).color(text_color).background_color(bg_color),
+                            )
+                        });
+                    } else {
+                        ui.label("Fetching weather data...");
+                    }
+                },
+            );
+    }
+
+    fn fetch_weather_data(&mut self) {
+        let bbox = self.weather_box.clone();
+        let (lat, lon) = self.weather_target;
+
+        let rt = Runtime::new().unwrap();
+        
+        println!("Fetching weather for bbox: {}, target: {}, {}", bbox, lat, lon);
+
+        match rt.block_on(weather::fetch_weather(&bbox, lat, lon)) {
+            Ok(weather) => {
+                println!("Weather fetched successfully: {:?}", weather);
+                self.weather_data = Some(weather);
+            },
+            Err(e) => {
+                eprintln!("Failed to fetch weather: {}", e);
+            }
+        }
+    }
+
+    fn scan_for_new_photos(&mut self) {
+        let directory = self.uploads_path.clone();
+        if let Ok(entries) = fs::read_dir(&directory) {
+            let mut new_photos = Vec::new();
+            for entry in entries {
+                if let Ok(entry) = entry {
+                     // Check extension
+                    if let Some(ext) = Path::new(&entry.path()).extension().and_then(OsStr::to_str) {
+                         if ["jpg", "jpeg", "png", "webp"].iter().any(|&e| e.eq_ignore_ascii_case(ext)) {
+                             new_photos.push(entry.path().display().to_string());
+                         }
+                    }
+                }
+            }
+            
+            // Simple logic: replace list or append? 
+            // If we want a stable sort order, we should probably sort them.
+            new_photos.sort();
+            
+            // If the list changed, update it. 
+            // Note: If we just replace it, we might mess up the current index if the order changes.
+            // For now, let's just replace and reset index if needed, or keep index if valid.
+            if new_photos != self.photos {
+                println!("Photos updated. Found {} photos.", new_photos.len());
+                self.photos = new_photos;
+                if self.current_photo_index >= self.photos.len() {
+                    self.current_photo_index = 0;
+                }
+            }
+            
+        } else {
+             eprintln!("Failed to read directory: {}", directory);
+        }
+    }
+
+    fn load_photo(&mut self, ctx: &egui::Context, photo_path: String) {
+        if let Ok(image) = image::open(&photo_path) {
+            let (orig_width, orig_height) = image.dimensions();
+            let target_aspect = self.window_size[0] as f32 / self.window_size[1] as f32;
+            let orig_aspect = orig_width as f32 / orig_height as f32;
+
+            let (crop_width, crop_height) = if orig_aspect > target_aspect {
+                // Image is wider than screen
+                let crop_width = (orig_height as f32 * target_aspect) as u32;
+                (crop_width, orig_height)
+            } else {
+                // Image is taller than screen
+                let crop_height = (orig_width as f32 / target_aspect) as u32;
+                (orig_width, crop_height)
+            };
+
+            let crop_x = (orig_width - crop_width) / 2;
+            let crop_y = (orig_height - crop_height) / 2;
+
+            let cropped_image = image.crop_imm(crop_x, crop_y, crop_width, crop_height);
+            
+            // Resize to exact window size
+            let resized_image = cropped_image.resize_exact(
+                self.window_size[0],
+                self.window_size[1],
+                FilterType::Triangle, // Better quality than Nearest
+            );
+
+            let size = resized_image.dimensions();
+            let image_buffer = resized_image.to_rgba8();
+            
+            let color_image = egui::ColorImage::from_rgba_unmultiplied(
+                [size.0 as usize, size.1 as usize],
+                &image_buffer,
+            );
+
+            let texture = ctx.load_texture(
+                &photo_path,
+                color_image,
+                egui::TextureOptions::default(),
+            );
+            
+            self.current_texture = Some(texture);
+            self.loaded_photo_path = Some(photo_path);
+            
+            // println!("Loaded photo: {}", self.loaded_photo_path.as_ref().unwrap());
+        } else {
+            eprintln!("Failed to open image: {}", photo_path);
+            // Optionally remove from list if it fails to load? 
+            // or just show nothing/error placeholder.
+        }
+    }
+}
+
