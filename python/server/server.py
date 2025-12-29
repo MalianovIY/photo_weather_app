@@ -4,10 +4,25 @@ import json
 import shutil
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 import cgi
+import ssl
 
-UPLOAD_DIR = os.environ.get("APP_UPLOADS_DIR", "uploads")
+os.chdir(os.path.dirname(os.path.abspath(__file__)))
+
+# Get config from env
 HOST = os.environ.get("APP_HOST", "0.0.0.0")
 PORT = int(os.environ.get("APP_PORT", 443))
+
+# Пути к сертификатам
+CERT_DIR = os.environ.get("APP_SSL_CERT_DIR", "your-domain-certificates-folder")
+CERT_FILE_NAME = os.environ.get("APP_SSL_CERT_FILE", "fullchain.pem")
+KEY_FILE_NAME = os.environ.get("APP_SSL_KEY_FILE", "privkey.pem")
+
+CERT_FILE = os.path.join(CERT_DIR, CERT_FILE_NAME)
+KEY_FILE = os.path.join(CERT_DIR, KEY_FILE_NAME)
+
+
+UPLOAD_DIR = os.environ.get("APP_UPLOADS_DIR", "uploads")
+SUPPORTED_TYPES = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp"}
 
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
@@ -24,7 +39,7 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 # List all files in UPLOAD_DIR
                 for f in os.listdir(UPLOAD_DIR):
-                    if not f.startswith("."):
+                    if not f.startswith(".") and f.lower().endswith(tuple(SUPPORTED_TYPES.keys())):
                         files.append(f)
                 files.sort()
             except Exception as e:
@@ -45,15 +60,7 @@ class Handler(SimpleHTTPRequestHandler):
             if os.path.exists(file_path) and os.path.isfile(file_path):
                 self.send_response(200)
                 # Guess mime type lightly or just serve
-                if filename.lower().endswith(".webp"):
-                    self.send_header("Content-Type", "image/webp")
-                elif filename.lower().endswith(".jpg") or filename.lower().endswith(".jpeg"):
-                    self.send_header("Content-Type", "image/jpeg")
-                elif filename.lower().endswith(".png"):
-                    self.send_header("Content-Type", "image/png")
-                else:
-                    self.send_header("Content-Type", "application/octet-stream")
-                
+                self.send_header("Content-Type", SUPPORTED_TYPES.get(filename.lower().split(".")[-1], "application/octet-stream"))
                 self.send_header("Content-Length", str(os.path.getsize(file_path)))
                 self.end_headers()
                 
@@ -153,22 +160,6 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    os.chdir(os.path.dirname(os.path.abspath(__file__)))
-    
-    import ssl
-
-    # Get config from env
-    HOST = os.environ.get("APP_HOST", "0.0.0.0")
-    PORT = int(os.environ.get("APP_PORT", 443))
-    
-    # Пути к сертификатам
-    CERT_DIR = os.environ.get("APP_SSL_CERT_DIR", "your-domain-certificates-folder")
-    CERT_FILE_NAME = os.environ.get("APP_SSL_CERT_FILE", "fullchain.pem")
-    KEY_FILE_NAME = os.environ.get("APP_SSL_KEY_FILE", "privkey.pem")
-
-    CERT_FILE = os.path.join(CERT_DIR, CERT_FILE_NAME)
-    KEY_FILE = os.path.join(CERT_DIR, KEY_FILE_NAME)
-
     httpd = HTTPServer((HOST, PORT), Handler)
     
     # Настройка SSL

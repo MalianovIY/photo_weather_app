@@ -36,7 +36,8 @@ ssh "$HOST" "mkdir -p $DEST_DIR"
 ssh "$HOST" "rsync -avz $DEST_DIR/assets/uploads $DEST_DIR/uploads_backup"
 
 # Sync content
-rsync -avz --delete --exclude "uploads_backup" build/prod/ "$HOST:$DEST_DIR/"
+echo "Syncing content..."
+rsync -avz --delete --ignore-errors --exclude "uploads_backup" build/prod/ "$HOST:$DEST_DIR/"
 
 # 3. Setup Remote (Optional, or explicit)
 echo "Running setup on remote..."

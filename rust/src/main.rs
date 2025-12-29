@@ -356,6 +356,15 @@ impl PhotoApp {
             },
             Err(e) => {
                 eprintln!("Failed to fetch weather: {}", e);
+                self.weather_data = Some(CurrentWeather {
+                    condition: Some("no data".to_string()),
+                    temperature: None,
+                    humidity: None,
+                    wind: None,
+                    pressure: None,
+                    aqi: None,
+                    concentration: None,
+                });
             }
         }
     }

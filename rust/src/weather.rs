@@ -55,23 +55,35 @@ pub struct CurrentWeather {
 }
 
 pub async fn fetch_weather(bbox: &str, target_lat: f64, target_lon: f64) -> Result<CurrentWeather, Box<dyn Error>> {
-    let client = Client::new();
-    
     // 1. Fetch UIDs from Cluster API
-    // The user example: 76.88%2C43.21...
-    // I will simplisticly replace ',' with '%2C'
+    // Using system curl to bypass WAF issues
     let encoded_bbox = bbox.replace(",", "%2C");
     let cluster_url = format!(
         "https://www.iqair.com/api/getClusters.data?bbox={}&zoomLevel=13&_routes=routes%2Fapi.getClusters",
         encoded_bbox
     );
 
-    let cluster_resp = client.get(&cluster_url).send().await?.text().await?;
+    println!("Requesting cluster data via curl: {}", cluster_url);
+    let output = std::process::Command::new("curl")
+        .arg("--silent")
+        .arg("-H").arg("User-Agent: curl/7.74.0")
+        .arg(&cluster_url)
+        .output()?;
+    
+    if !output.status.success() {
+        return Err(format!("Curl failed with status: {}", output.status).into());
+    }
+
+    let cluster_resp = String::from_utf8(output.stdout)?;
+    println!("Response body len: {}", cluster_resp.len());
+    println!("Cluster response: {}", cluster_resp);
     
     // 2. Extract UIDs
     let re = Regex::new(r#""([0-9a-fA-F]{20,24})""#)?;
     let mut uids: Vec<String> = Vec::new();
+    println!("Cluster response: {}", cluster_resp);
     for cap in re.captures_iter(&cluster_resp) {
+        println!("Found UID: {}", cap.get(1).unwrap().as_str());
         if let Some(matched) = cap.get(1) {
             let uid = matched.as_str().to_string();
             // deduplicate
@@ -86,27 +98,40 @@ pub async fn fetch_weather(bbox: &str, target_lat: f64, target_lon: f64) -> Resu
     // 3. Fetch Data for each UID
     let mut station_data: Vec<(StationResponse, f64)> = Vec::new(); // (data, distance)
 
+    println!("Fetching data for {} stations", uids.len());
     for uid in uids {
         let station_url = format!(
             "https://website-api.airvisual.com/v1/stations/{}?fields=livecam,analysis,fires&units.temperature=celsius&units.distance=kilometer&units.pressure=millibar&units.system=metric&AQI=US&language=en",
             uid
         );
         
-        match client.get(&station_url).send().await {
-            Ok(resp) => {
-                if let Ok(data) = resp.json::<StationResponse>().await {
-                    if let (Some(coords), Some(_)) = (&data.coordinates, &data.current) {
-                        let dist = haversine_distance(target_lat, target_lon, coords.latitude, coords.longitude);
+        println!("Requesting station via curl {}: {}", uid, station_url);
+        let output = std::process::Command::new("curl")
+            .arg("--silent")
+            .arg("-H").arg("User-Agent: curl/7.74.0")
+            .arg(&station_url)
+            .output();
 
-                        station_data.push((data, dist));
-                    }
-                }
-            },
-            Err(e) => eprintln!("Failed to fetch station {}: {}", uid, e),
+        match output {
+             Ok(out) if out.status.success() => {
+                 if let Ok(json_str) = String::from_utf8(out.stdout) {
+                      if let Ok(data) = serde_json::from_str::<StationResponse>(&json_str) {
+                          if let (Some(coords), Some(_)) = (&data.coordinates, &data.current) {
+                                let dist = haversine_distance(target_lat, target_lon, coords.latitude, coords.longitude);
+                                station_data.push((data, dist));
+                            }
+                      } else {
+                          println!("Failed to parse station response for {}", uid);
+                      }
+                 }
+            }
+            Ok(out) => println!("Curl failed for station {}: {}", uid, out.status),
+            Err(e) => println!("Failed to execute curl for station {}: {}", uid, e),
         }
     }
 
     if station_data.is_empty() {
+        println!("No weather station data found.");
         return Err("No weather data found".into());
     }
 

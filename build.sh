@@ -92,7 +92,12 @@ function build_mode {
     
     # 2. Copy Python and Configs
     echo "Copying Python files and scripts..."
-    cp -r ../python/* "$DEST/python/"
+    if [ -d "../python" ]; then
+        cp -r ../python "$DEST/"
+    else
+        echo "Error: python directory not found."
+        exit 1
+    fi
     
     # Copy setup and run scripts INTO the artifact so it is self-contained
     cp ../setup.sh "$DEST/"
@@ -104,23 +109,10 @@ function build_mode {
     # 3. Copy Secrets (if they exist)
     if [ -d "../secrets" ]; then
         echo "Copying secrets..."
-        cp -r ../secrets/* "$DEST/python/server/"
+        rsync -av ../secrets/ "$DEST"
+    else
+        echo "Warning: secrets directory not found."
     fi
-    
-    # Copy .env template or actual .env if exists (for convenience, though deploy usually handles env)
-    if [ -f "../secrets/.env" ]; then
-        cp ../secrets/.env "$DEST/"
-    fi
-    
-    # 4. Assets (Wind Dirs)
-    echo "Generating assets..."
-    export APP_WIND_DIRS_DIR="$DEST/assets/wind_dirs"
-    # Ensure venv is used if available for generation
-    if [ -f ../.venv/bin/activate ]; then
-        source ../.venv/bin/activate
-    fi
-    # We need to make sure we run the script correctly
-    python3 ../python/rotate_script.py
     
     # Save the new hash
     echo "Build for $TARGET complete. Artifacts in rust/$DEST"

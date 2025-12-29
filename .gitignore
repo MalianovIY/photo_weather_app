@@ -20,6 +20,7 @@ rust/target/
 
 # Secrets & Configuration
 secrets/
+secrets.template/
 .env
 *.env
 *.pem
@@ -29,3 +30,6 @@ client_secret.json
 # Assets (if generated or local only)
 assets/uploads/
 # assets/wind_dirs/ # Uncomment if generated in source tree
+
+# Local Workspace
+/photo_weather_app.code-workspace

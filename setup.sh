@@ -36,6 +36,11 @@ else
     echo "Warning: $REQUIREMENT_FILE not found."
 fi
 
-# 5. Secrets are already inside python/server/ from build process
+# 5. Generate Assets
+echo "Generating assets..."
+export APP_WIND_DIRS_DIR="assets/wind_dirs"
+python3 python/rotate_script.py
+
+# 6. Secrets are already inside python/server/ from build process
 echo "Setup complete."
 

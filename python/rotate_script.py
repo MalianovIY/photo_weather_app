@@ -11,7 +11,6 @@ base_svg = f'''
 # <circle cx="16" cy="16" r="16" fill="black" fill-opacity="0.50" />
 
 # Папка для сохранения SVG файлов
-# Папка для сохранения SVG файлов
 output_folder = os.environ.get("APP_WIND_DIRS_DIR", "wind_dirs")
 os.makedirs(output_folder, exist_ok=True)
 
