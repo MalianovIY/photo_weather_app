@@ -34,6 +34,7 @@
             --gap2: 18px;
 
             --maxw: 1100px;
+            --screen-aspect: 16 / 9;
 
             --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
         }
@@ -368,7 +369,7 @@
             margin-top: 14px;
             display: grid;
             gap: var(--gap);
-            grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+            grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
         }
 
         .photo-card {
@@ -379,7 +380,6 @@
             overflow: hidden;
             box-shadow: 0 8px 22px rgba(0, 0, 0, .18);
             transition: transform .10s ease, border-color .15s ease, background .15s ease;
-            min-height: 170px;
         }
 
         .photo-card:hover {
@@ -394,7 +394,8 @@
 
         .photo-card img {
             width: 100%;
-            height: 145px;
+            height: auto;
+            aspect-ratio: var(--screen-aspect, 16 / 9);
             object-fit: cover;
             display: block;
             cursor: pointer;
@@ -451,7 +452,7 @@
             border: 1px solid var(--stroke);
             background: rgba(255, 255, 255, .06);
             border-radius: 16px;
-            height: 180px;
+            aspect-ratio: var(--screen-aspect, 16 / 9);
             position: relative;
             overflow: hidden;
         }
@@ -587,10 +588,6 @@
                 grid-template-columns: repeat(2, minmax(0, 1fr));
             }
 
-            .photo-card img {
-                height: 130px;
-            }
-
             .toasts {
                 left: 16px;
                 right: 16px;
@@ -598,13 +595,9 @@
             }
         }
 
-        @media (max-width: 380px) {
+        @media (max-width: 420px) {
             #gallery {
                 grid-template-columns: 1fr;
-            }
-
-            .photo-card img {
-                height: 180px;
             }
         }
 
@@ -741,7 +734,7 @@
         .stage-thumb-wrap {
             position: relative;
             width: 100%;
-            aspect-ratio: 16 / 9;
+            aspect-ratio: var(--screen-aspect, 16 / 9);
             background: rgba(0, 0, 0, .22);
             overflow: hidden;
             cursor: pointer;
@@ -1434,9 +1427,9 @@
             return imgObserver;
         }
 
-        // Небольшой SVG-плейсхолдер
+        // Небольшой SVG-плейсхолдер (строго в пропорции экрана 16:9)
         const PLACEHOLDER_SVG = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`
-      <svg xmlns="http://www.w3.org/2000/svg" width="600" height="400">
+      <svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">
         <defs>
           <linearGradient id="g" x1="0" x2="1">
             <stop offset="0" stop-color="rgba(255,255,255,0.06)"/>
@@ -1445,14 +1438,15 @@
           </linearGradient>
         </defs>
         <rect width="100%" height="100%" fill="rgba(0,0,0,0.05)"/>
-        <rect x="-200" y="0" width="200" height="400" fill="url(#g)">
-          <animate attributeName="x" from="-200" to="800" dur="1.2s" repeatCount="indefinite"/>
+        <rect x="-220" y="0" width="220" height="360" fill="url(#g)">
+          <animate attributeName="x" from="-220" to="860" dur="1.2s" repeatCount="indefinite"/>
         </rect>
       </svg>
     `);
 
         // ====== APP INIT ======
         window.onload = () => {
+            document.documentElement.style.setProperty('--screen-aspect', `${SCREEN_WIDTH} / ${SCREEN_HEIGHT}`);
             setAuthState(false);
             setSessionState('Сессия: нет');
 
