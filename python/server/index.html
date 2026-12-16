@@ -680,6 +680,349 @@
             overflow-wrap: anywhere;
             word-break: break-word;
         }
+
+        /* ====== PICKED STAGING QUEUE ====== */
+        .staging-wrap {
+            margin-top: 16px;
+            padding-top: 14px;
+            border-top: 1px solid var(--stroke);
+            display: none;
+        }
+
+        .staging-wrap.show {
+            display: block;
+        }
+
+        .staging-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-bottom: 10px;
+        }
+
+        .staging-title {
+            font-size: 14px;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        #stagingGrid {
+            display: grid;
+            gap: var(--gap);
+            grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+        }
+
+        .stage-card {
+            position: relative;
+            border: 1px solid var(--stroke);
+            background: rgba(255, 255, 255, .06);
+            border-radius: 16px;
+            overflow: hidden;
+            box-shadow: 0 8px 22px rgba(0, 0, 0, .18);
+            display: flex;
+            flex-direction: column;
+            transition: border-color .15s ease, transform .10s ease;
+        }
+
+        .stage-card:hover {
+            border-color: rgba(110, 168, 254, .55);
+            transform: translateY(-1px);
+        }
+
+        .stage-card.is-cropped {
+            border-color: rgba(38, 208, 124, .65);
+        }
+
+        .stage-thumb-wrap {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 16 / 9;
+            background: rgba(0, 0, 0, .22);
+            overflow: hidden;
+            cursor: pointer;
+        }
+
+        .stage-thumb-wrap img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+
+        .stage-pill {
+            position: absolute;
+            left: 8px;
+            top: 8px;
+            padding: 4px 8px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: 700;
+            background: rgba(11, 16, 32, .76);
+            color: #fff;
+            border: 1px solid rgba(255, 255, 255, .18);
+            backdrop-filter: blur(6px);
+            pointer-events: none;
+        }
+
+        .stage-card.is-cropped .stage-pill {
+            background: rgba(18, 92, 56, .88);
+            border-color: rgba(38, 208, 124, .65);
+        }
+
+        .stage-remove {
+            position: absolute;
+            right: 8px;
+            top: 8px;
+            width: 28px;
+            height: 28px;
+            min-height: 28px;
+            padding: 0;
+            border-radius: 999px;
+            justify-content: center;
+            background: rgba(11, 16, 32, .76);
+            color: #fff;
+            border: 1px solid rgba(255, 255, 255, .20);
+            font-size: 13px;
+            box-shadow: none;
+        }
+
+        .stage-remove:hover {
+            background: rgba(255, 93, 93, .85);
+            border-color: rgba(255, 93, 93, .95);
+        }
+
+        .stage-body {
+            padding: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+
+        .stage-actions {
+            display: flex;
+            gap: 6px;
+            align-items: center;
+            flex-shrink: 0;
+        }
+
+        .btn-sm {
+            padding: 6px 10px;
+            min-height: 32px;
+            font-size: 12px;
+            border-radius: 10px;
+        }
+
+        /* ====== 16:9 CROP MODAL ====== */
+        .crop-modal-backdrop {
+            position: fixed;
+            inset: 0;
+            z-index: 9500;
+            background: rgba(5, 8, 18, .84);
+            backdrop-filter: blur(8px);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: clamp(8px, 2vw, 22px);
+        }
+
+        .crop-modal-backdrop.open {
+            display: flex;
+        }
+
+        .crop-modal {
+            width: min(1040px, 100%);
+            max-height: calc(100dvh - 20px);
+            background: var(--bg);
+            border: 1px solid var(--stroke);
+            border-radius: 20px;
+            box-shadow: 0 24px 64px rgba(0, 0, 0, .60);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .crop-header {
+            padding: 12px 16px;
+            border-bottom: 1px solid var(--stroke);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .crop-header-title {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-width: 0;
+            flex: 1;
+        }
+
+        .crop-header-title strong {
+            font-size: 15px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .crop-workspace {
+            position: relative;
+            flex: 1 1 auto;
+            min-height: 280px;
+            height: min(64dvh, 600px);
+            background: #05070e;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            user-select: none;
+            padding: 14px;
+        }
+
+        .crop-stage {
+            position: relative;
+            display: inline-block;
+            line-height: 0;
+            touch-action: none;
+            box-shadow: 0 8px 30px rgba(0, 0, 0, .55);
+        }
+
+        .crop-stage img {
+            display: block;
+            max-width: 100%;
+            max-height: 100%;
+            width: auto;
+            height: auto;
+            pointer-events: none;
+            user-select: none;
+            -webkit-user-drag: none;
+        }
+
+        .crop-box {
+            position: absolute;
+            border: 2px solid #fff;
+            box-shadow: 0 0 0 9999px rgba(0, 0, 0, .62);
+            cursor: move;
+            touch-action: none;
+        }
+
+        .crop-grid {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            background-image:
+                linear-gradient(to right, rgba(255, 255, 255, .28) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(255, 255, 255, .28) 1px, transparent 1px);
+            background-size: 33.333% 33.333%;
+        }
+
+        .crop-handle {
+            position: absolute;
+            width: 22px;
+            height: 22px;
+            background: var(--primary2);
+            border: 2px solid #fff;
+            border-radius: 999px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, .5);
+            touch-action: none;
+        }
+
+        .crop-handle.nw { left: -11px; top: -11px; cursor: nwse-resize; }
+        .crop-handle.ne { right: -11px; top: -11px; cursor: nesw-resize; }
+        .crop-handle.sw { left: -11px; bottom: -11px; cursor: nesw-resize; }
+        .crop-handle.se { right: -11px; bottom: -11px; cursor: nwse-resize; }
+
+        .crop-loading {
+            position: absolute;
+            inset: 0;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            background: rgba(5, 8, 18, .78);
+            color: #fff;
+            font-size: 14px;
+            font-weight: 600;
+            z-index: 5;
+        }
+
+        .crop-loading.show {
+            display: flex;
+        }
+
+        .crop-footer {
+            padding: 12px 16px;
+            border-top: 1px solid var(--stroke);
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            background: linear-gradient(180deg, var(--card), var(--card2));
+        }
+
+        .crop-controls-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        .zoom-group {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex: 1 1 240px;
+            min-width: 200px;
+        }
+
+        .zoom-group input[type="range"] {
+            flex: 1;
+            accent-color: var(--primary2);
+            cursor: pointer;
+        }
+
+        .crop-res-badge {
+            font-size: 12px;
+            font-family: var(--mono);
+            color: var(--muted);
+        }
+
+        .crop-res-badge.warn {
+            color: var(--warn);
+        }
+
+        .btn-primary-ok {
+            border-color: rgba(38, 208, 124, .65);
+            background: linear-gradient(180deg, rgba(38, 208, 124, .28), rgba(38, 208, 124, .10));
+        }
+
+        .btn-primary-ok:hover {
+            border-color: rgba(38, 208, 124, .90);
+            background: linear-gradient(180deg, rgba(38, 208, 124, .38), rgba(38, 208, 124, .16));
+        }
+
+        @media (max-width: 720px) {
+            #stagingGrid {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+            .crop-workspace {
+                height: min(52dvh, 440px);
+                padding: 8px;
+            }
+        }
+
+        @media (max-width: 420px) {
+            #stagingGrid {
+                grid-template-columns: 1fr;
+            }
+        }
     </style>
 </head>
 
@@ -710,11 +1053,12 @@
 
         <section class="panel" id="stepsPanel">
             <h2>Шаги</h2>
-            <p class="hint">1) Авторизация → 2) Открыть Picker → 3) Скачать и отправить на сервер</p>
+            <p class="hint">1) Авторизация → 2) Открыть Picker (выбранные фото появятся ниже: по умолчанию авто-кроп 16:9, при желании выберите кадр вручную) → 3) Отправить на сервер</p>
 
             <div class="row">
                 <button id="authBtn">Войти и выдать доступ</button>
                 <button id="pickerBtn" disabled>Открыть Google Photos Picker</button>
+                <button id="previewPickedBtn" class="btn-ghost" disabled title="Загрузить выбранные фото для предпросмотра и ручного кадрирования">Предпросмотр выбранных</button>
                 <button id="downloadBtn" disabled>Скачать и отправить на сервер</button>
             </div>
 
@@ -723,6 +1067,21 @@
                     <div class="bar" id="progressBar"></div>
                 </div>
                 <div class="progress-meta" id="progressMeta">—</div>
+            </div>
+
+            <div id="stagingWrap" class="staging-wrap">
+                <div class="staging-head">
+                    <div class="staging-title">
+                        <span>Выбранные фото перед отправкой</span>
+                        <span class="badge"><span class="dot ok"></span> В очереди: <strong id="stagingTotalCount">0</strong> · Ручной кадр: <strong id="stagingCroppedCount">0</strong></span>
+                    </div>
+                    <div class="row">
+                        <button id="resetAllCropsBtn" class="btn-ghost btn-sm" type="button" disabled>Сбросить все на авто-кроп</button>
+                        <button id="clearStagingBtn" class="btn-ghost btn-sm" type="button">Очистить очередь</button>
+                    </div>
+                </div>
+                <p class="hint" style="margin-bottom:10px;">Нажмите на превью или кнопку «✂️ Кадр», чтобы выбрать область экрана 16:9 (1920×1080). Остальные фото обрежутся по умолчанию автоматически.</p>
+                <div id="stagingGrid"></div>
             </div>
         </section>
 
@@ -771,16 +1130,87 @@
 
     <div class="toasts" id="toasts"></div>
 
+    <!-- Модальный редактор кадра под размер дисплея 1920x1080 (16:9) -->
+    <div id="cropModalBackdrop" class="crop-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="cropModalTitle">
+        <div class="crop-modal">
+            <div class="crop-header">
+                <div class="crop-header-title">
+                    <span class="badge">Экран 16:9 · 1920×1080</span>
+                    <strong id="cropModalTitle">Кадрирование</strong>
+                </div>
+                <div class="row">
+                    <button id="cropPrevBtn" class="btn-ghost btn-sm" type="button" title="Предыдущее фото в очереди">◀ Пред.</button>
+                    <button id="cropNextBtn" class="btn-ghost btn-sm" type="button" title="Следующее фото в очереди">След. ▶</button>
+                    <button id="cropCloseBtn" class="btn-ghost btn-sm" type="button" title="Закрыть без сохранения (Esc)">✕</button>
+                </div>
+            </div>
+
+            <div id="cropWorkspace" class="crop-workspace">
+                <div id="cropLoading" class="crop-loading">
+                    <span class="spinner"></span>
+                    <span id="cropLoadingText">Загружаем оригинал из Google Photos…</span>
+                </div>
+                <div id="cropStage" class="crop-stage" style="display:none;">
+                    <img id="cropImg" alt="Исходное фото" />
+                    <div id="cropBox" class="crop-box">
+                        <div class="crop-grid"></div>
+                        <div class="crop-handle nw" data-handle="nw"></div>
+                        <div class="crop-handle ne" data-handle="ne"></div>
+                        <div class="crop-handle sw" data-handle="sw"></div>
+                        <div class="crop-handle se" data-handle="se"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="crop-footer">
+                <div class="crop-controls-row">
+                    <div class="zoom-group">
+                        <span style="font-size:12px;color:var(--muted);white-space:nowrap;">Масштаб: <strong id="cropZoomLabel" style="color:var(--text);">1.00×</strong></span>
+                        <input id="cropZoomSlider" type="range" min="100" max="400" step="1" value="100" />
+                    </div>
+                    <div class="row">
+                        <button id="cropAlignTopBtn" class="btn-ghost btn-sm" type="button" title="Сдвинуть рамку к верхнему краю">Верх</button>
+                        <button id="cropAlignCenterBtn" class="btn-ghost btn-sm" type="button" title="По центру">Центр</button>
+                        <button id="cropAlignBottomBtn" class="btn-ghost btn-sm" type="button" title="Сдвинуть рамку к нижнему краю">Низ</button>
+                        <button id="cropMaxFitBtn" class="btn-ghost btn-sm" type="button" title="Максимальный охват 16:9 (1.0x)">Весь 16:9</button>
+                    </div>
+                </div>
+                <div class="crop-controls-row">
+                    <div id="cropResInfo" class="crop-res-badge">Фрагмент: — → Экран: 1920 × 1080 px</div>
+                    <div class="row">
+                        <button id="cropResetAutoBtn" class="btn-ghost btn-sm" type="button">Сбросить (авто-кроп)</button>
+                        <button id="cropCancelBtn" class="btn-ghost btn-sm" type="button">Отмена</button>
+                        <button id="cropApplyBtn" class="btn-primary-ok btn-sm" type="button">Применить кадр</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <script>
         // ====== CONFIG ======
         const CLIENT_ID = '223179733991-17pcoo1q1pfalui4pc5rvhq4cv4h79p9.apps.googleusercontent.com';
         const SCOPE = 'https://www.googleapis.com/auth/photospicker.mediaitems.readonly';
+        const SCREEN_WIDTH = 1920;
+        const SCREEN_HEIGHT = 1080;
+        const SCREEN_ASPECT = SCREEN_WIDTH / SCREEN_HEIGHT;
+        const WEBP_QUALITY = 0.90;
 
         // ====== STATE ======
         let tokenClient;
         let accessToken = null;
         let sessionId = null;
         let pickedItems = [];
+        let loadedSessionId = null; // какой sessionId уже загружен в pickedItems
+        let sessionWatchToken = 0;  // отмена предыдущего фонового опроса
+
+        // Ручные кропы: item.id -> { rect: {x, y, w, h}, scale: number, blob: Blob, ext: string, previewUrl: string }
+        const customCrops = new Map();
+        // Авторизованные превью авто-кропа для карточек: item.id -> objectUrl
+        const autoThumbUrls = new Map();
+        // Кэш полноразмерных исходников для редактора (LRU до 6 фото): item.id -> { url, natW, natH }
+        const fullImageCache = new Map();
+        const FULL_CACHE_LIMIT = 6;
 
         // Gallery state
         let allPhotos = [];
@@ -812,7 +1242,38 @@
 
         const authBtn = el('authBtn');
         const pickerBtn = el('pickerBtn');
+        const previewPickedBtn = el('previewPickedBtn');
         const downloadBtn = el('downloadBtn');
+
+        const stagingWrap = el('stagingWrap');
+        const stagingGrid = el('stagingGrid');
+        const stagingTotalCount = el('stagingTotalCount');
+        const stagingCroppedCount = el('stagingCroppedCount');
+        const resetAllCropsBtn = el('resetAllCropsBtn');
+        const clearStagingBtn = el('clearStagingBtn');
+
+        // Crop modal refs
+        const cropModalBackdrop = el('cropModalBackdrop');
+        const cropModalTitle = el('cropModalTitle');
+        const cropPrevBtn = el('cropPrevBtn');
+        const cropNextBtn = el('cropNextBtn');
+        const cropCloseBtn = el('cropCloseBtn');
+        const cropWorkspace = el('cropWorkspace');
+        const cropLoading = el('cropLoading');
+        const cropLoadingText = el('cropLoadingText');
+        const cropStage = el('cropStage');
+        const cropImg = el('cropImg');
+        const cropBox = el('cropBox');
+        const cropZoomSlider = el('cropZoomSlider');
+        const cropZoomLabel = el('cropZoomLabel');
+        const cropAlignTopBtn = el('cropAlignTopBtn');
+        const cropAlignCenterBtn = el('cropAlignCenterBtn');
+        const cropAlignBottomBtn = el('cropAlignBottomBtn');
+        const cropMaxFitBtn = el('cropMaxFitBtn');
+        const cropResInfo = el('cropResInfo');
+        const cropResetAutoBtn = el('cropResetAutoBtn');
+        const cropCancelBtn = el('cropCancelBtn');
+        const cropApplyBtn = el('cropApplyBtn');
 
         const loadGalleryBtn = el('loadGalleryBtn');
         const closeGalleryBtn = el('closeGalleryBtn');
@@ -1018,7 +1479,16 @@
                 authBtn.onclick = () => tokenClient.requestAccessToken({ prompt: 'consent' });
 
                 pickerBtn.onclick = createSessionAndOpenPicker;
+                previewPickedBtn.onclick = () => loadPickedForPreview(true);
                 downloadBtn.onclick = downloadAndUpload;
+
+                resetAllCropsBtn.onclick = resetAllCustomCrops;
+                clearStagingBtn.onclick = () => {
+                    clearStagingState();
+                    toast('info', 'Очередь выбранных фото очищена');
+                };
+
+                initCropModalEvents();
 
                 loadGalleryBtn.onclick = loadGallery;
                 closeGalleryBtn.onclick = closeGallery;
@@ -1064,7 +1534,67 @@
             }, 200);
         };
 
-        // ====== PICKER FLOW ======
+        // ====== PICKER FLOW & STAGING QUEUE ======
+        function getBaseFilename(item) {
+            const id = item.id || 'photo';
+            const raw = (item.mediaFile && item.mediaFile.filename) || item.filename || (id + '.jpg');
+            return raw.replace(/\.[^/.]+$/, '');
+        }
+
+        function revokeStagingUrls() {
+            for (const u of autoThumbUrls.values()) {
+                try { URL.revokeObjectURL(u); } catch (_) {}
+            }
+            autoThumbUrls.clear();
+
+            for (const entry of customCrops.values()) {
+                if (entry && entry.previewUrl) {
+                    try { URL.revokeObjectURL(entry.previewUrl); } catch (_) {}
+                }
+            }
+            customCrops.clear();
+
+            for (const entry of fullImageCache.values()) {
+                if (entry && entry.url) {
+                    try { URL.revokeObjectURL(entry.url); } catch (_) {}
+                }
+            }
+            fullImageCache.clear();
+        }
+
+        function clearStagingState() {
+            if (stagingThumbObserver) {
+                stagingThumbObserver.disconnect();
+                stagingThumbObserver = null;
+            }
+            revokeStagingUrls();
+            pickedItems = [];
+            loadedSessionId = null;
+            stagingCardRefs.clear();
+            stagingGrid.innerHTML = '';
+            stagingWrap.classList.remove('show');
+            pickedCount.textContent = '0';
+            updateStagingCounters();
+        }
+
+        function updateStagingCounters() {
+            stagingTotalCount.textContent = String(pickedItems.length);
+            stagingCroppedCount.textContent = String(customCrops.size);
+            pickedCount.textContent = String(pickedItems.length);
+            resetAllCropsBtn.disabled = customCrops.size === 0;
+            if (pickedItems.length > 0) {
+                downloadBtn.dataset.origText = `Отправить на сервер (${pickedItems.length})`;
+                if (!downloadBtn.querySelector('.spinner')) {
+                    downloadBtn.textContent = downloadBtn.dataset.origText;
+                }
+            } else {
+                downloadBtn.dataset.origText = 'Скачать и отправить на сервер';
+                if (!downloadBtn.querySelector('.spinner')) {
+                    downloadBtn.textContent = downloadBtn.dataset.origText;
+                }
+            }
+        }
+
         async function createSessionAndOpenPicker() {
             if (!accessToken) {
                 log('Нет accessToken, сначала нажмите "Войти и выдать доступ"', 'warn', true);
@@ -1092,16 +1622,20 @@
                     return;
                 }
 
+                clearStagingState();
                 sessionId = data.id;
-                let pickerUri = data.pickerUri + '/autoclose';
+                const pickerUri = data.pickerUri + '/autoclose';
 
-                setSessionState('Сессия: создана', 'ok');
+                setSessionState('Сессия: ожидание выбора', 'warn');
                 log('Создана сессия: ' + sessionId, 'success', true);
                 log('Открываем Picker в новой вкладке');
                 window.open(pickerUri, '_blank');
 
+                previewPickedBtn.disabled = false;
                 downloadBtn.disabled = false;
-                toast('info', 'Выбери фото в Picker и вернись сюда');
+                toast('info', 'Выберите фото в Picker — после возврата сюда они появятся для предпросмотра и кадрирования');
+
+                startBackgroundSessionWatch(sessionId);
             } catch (e) {
                 log('Ошибка создания сессии: ' + e, 'error', true);
                 setSessionState('Сессия: ошибка', 'err');
@@ -1111,17 +1645,66 @@
             }
         }
 
-        async function waitForMediaItemsSet(maxTries = 20, delayMs = 3000) {
-            for (let i = 0; i < maxTries; i++) {
-                const r = await fetch('https://photospicker.googleapis.com/v1/sessions/' + encodeURIComponent(sessionId), {
-                    headers: { 'Authorization': 'Bearer ' + accessToken }
-                });
-                const d = await r.json();
-                if (!r.ok) {
-                    log('sessions.get error:\n' + JSON.stringify(d, null, 2), 'error', true);
-                    throw new Error('sessions.get error');
+        async function checkSessionReadyOnce(targetSessionId) {
+            if (!targetSessionId || !accessToken) return false;
+            const r = await fetch('https://photospicker.googleapis.com/v1/sessions/' + encodeURIComponent(targetSessionId), {
+                headers: { 'Authorization': 'Bearer ' + accessToken }
+            });
+            const d = await r.json();
+            if (!r.ok) {
+                log('sessions.get error:\n' + JSON.stringify(d, null, 2), 'error', true);
+                throw new Error('sessions.get error');
+            }
+            return Boolean(d.mediaItemsSet);
+        }
+
+        function startBackgroundSessionWatch(targetSessionId) {
+            const myToken = ++sessionWatchToken;
+            let checking = false;
+
+            const tryLoadIfReady = async () => {
+                if (myToken !== sessionWatchToken || sessionId !== targetSessionId) return true;
+                if (loadedSessionId === targetSessionId) return true;
+                if (checking) return false;
+                checking = true;
+                try {
+                    const ready = await checkSessionReadyOnce(targetSessionId);
+                    if (ready && myToken === sessionWatchToken && loadedSessionId !== targetSessionId) {
+                        setSessionState('Сессия: фото выбраны', 'ok');
+                        await loadPickedForPreview(false);
+                        return true;
+                    }
+                } catch (_) {
+                    return true;
+                } finally {
+                    checking = false;
                 }
-                if (d.mediaItemsSet) { log('mediaItemsSet = true'); return; }
+                return false;
+            };
+
+            const onFocus = () => { tryLoadIfReady(); };
+            window.addEventListener('focus', onFocus);
+            document.addEventListener('visibilitychange', onFocus);
+
+            (async () => {
+                for (let i = 0; i < 120; i++) {
+                    await new Promise(res => setTimeout(res, 2500));
+                    if (myToken !== sessionWatchToken) break;
+                    const done = await tryLoadIfReady();
+                    if (done) break;
+                }
+                window.removeEventListener('focus', onFocus);
+                document.removeEventListener('visibilitychange', onFocus);
+            })();
+        }
+
+        async function waitForMediaItemsSet(maxTries = 25, delayMs = 2500) {
+            for (let i = 0; i < maxTries; i++) {
+                if (await checkSessionReadyOnce(sessionId)) {
+                    log('mediaItemsSet = true');
+                    setSessionState('Сессия: фото выбраны', 'ok');
+                    return;
+                }
                 log('mediaItemsSet = false, ждём...');
                 await new Promise(res => setTimeout(res, delayMs));
             }
@@ -1155,40 +1738,745 @@
             return allItems;
         }
 
+        let loadingPickedPromise = null;
+
+        async function loadPickedForPreview(interactive = true) {
+            if (!sessionId) {
+                if (interactive) log('Сначала создайте сессию и откройте Picker', 'warn', true);
+                return false;
+            }
+            if (!accessToken) {
+                if (interactive) log('Нет accessToken', 'warn', true);
+                return false;
+            }
+            if (loadedSessionId === sessionId && pickedItems.length > 0) {
+                stagingWrap.classList.add('show');
+                return true;
+            }
+            if (loadingPickedPromise) return loadingPickedPromise;
+
+            loadingPickedPromise = (async () => {
+                setButtonLoading(previewPickedBtn, true, 'Загружаю выбор…');
+                try {
+                    if (interactive) {
+                        setProgress(true, 10, 'Ожидаем завершения выбора в Picker…');
+                        await waitForMediaItemsSet();
+                    } else {
+                        const ready = await checkSessionReadyOnce(sessionId);
+                        if (!ready) return false;
+                    }
+
+                    const items = await fetchPickedMediaItems();
+                    revokeStagingUrls();
+                    pickedItems = items;
+                    loadedSessionId = sessionId;
+
+                    updateStagingCounters();
+                    renderStagingGrid();
+
+                    if (pickedItems.length > 0) {
+                        toast('success', `Выбрано фото: ${pickedItems.length}. Можно настроить кадр или сразу отправить.`);
+                    } else if (interactive) {
+                        toast('warn', 'В сессии Picker не выбрано ни одного элемента');
+                    }
+                    return pickedItems.length > 0;
+                } catch (e) {
+                    if (interactive) log('Не удалось получить выбранные фото: ' + e, 'error', true);
+                    return false;
+                } finally {
+                    if (interactive) setProgress(false);
+                    setButtonLoading(previewPickedBtn, false);
+                    previewPickedBtn.disabled = !sessionId || !accessToken;
+                    loadingPickedPromise = null;
+                }
+            })();
+
+            return loadingPickedPromise;
+        }
+
+        // ====== STAGING GRID & AUTHENTICATED THUMBNAILS ======
+        let stagingThumbObserver = null;
+        const stagingCardRefs = new Map(); // item.id -> { card, img, pill, resetBtn }
+        const thumbFetchQueue = [];
+        let activeThumbFetches = 0;
+        const MAX_CONCURRENT_THUMBS = 4;
+
+        function pumpThumbQueue() {
+            while (activeThumbFetches < MAX_CONCURRENT_THUMBS && thumbFetchQueue.length > 0) {
+                const job = thumbFetchQueue.shift();
+                activeThumbFetches++;
+                loadSingleStagingThumb(job.item, job.img)
+                    .catch(() => {})
+                    .finally(() => {
+                        activeThumbFetches--;
+                        pumpThumbQueue();
+                    });
+            }
+        }
+
+        async function loadSingleStagingThumb(item, imgEl) {
+            if (!imgEl.isConnected || !accessToken) return;
+            const custom = customCrops.get(item.id);
+            if (custom && custom.previewUrl) {
+                imgEl.src = custom.previewUrl;
+                return;
+            }
+            if (autoThumbUrls.has(item.id)) {
+                imgEl.src = autoThumbUrls.get(item.id);
+                return;
+            }
+            const baseUrl = item.mediaFile && item.mediaFile.baseUrl;
+            if (!baseUrl) return;
+
+            const resp = await fetch(baseUrl + '=w480-h270-c-rw', {
+                headers: { 'Authorization': 'Bearer ' + accessToken }
+            });
+            if (!resp.ok) return;
+            const blob = await resp.blob();
+            const objUrl = URL.createObjectURL(blob);
+            autoThumbUrls.set(item.id, objUrl);
+            if (imgEl.isConnected && !customCrops.has(item.id)) {
+                imgEl.src = objUrl;
+            }
+        }
+
+        function ensureStagingThumbObserver() {
+            if (stagingThumbObserver) return stagingThumbObserver;
+            stagingThumbObserver = new IntersectionObserver((entries) => {
+                for (const e of entries) {
+                    if (!e.isIntersecting) continue;
+                    const img = e.target;
+                    stagingThumbObserver.unobserve(img);
+                    const itemId = img.dataset.itemId;
+                    const item = pickedItems.find(x => x.id === itemId);
+                    if (item) {
+                        thumbFetchQueue.push({ item, img });
+                        pumpThumbQueue();
+                    }
+                }
+            }, { rootMargin: '240px', threshold: 0.01 });
+            return stagingThumbObserver;
+        }
+
+        function renderStagingGrid() {
+            stagingGrid.innerHTML = '';
+            stagingCardRefs.clear();
+            thumbFetchQueue.length = 0;
+
+            if (stagingThumbObserver) {
+                stagingThumbObserver.disconnect();
+                stagingThumbObserver = null;
+            }
+
+            if (pickedItems.length === 0) {
+                stagingWrap.classList.remove('show');
+                updateStagingCounters();
+                return;
+            }
+
+            stagingWrap.classList.add('show');
+            const observer = ensureStagingThumbObserver();
+            const frag = document.createDocumentFragment();
+
+            pickedItems.forEach((item) => {
+                const id = item.id;
+                const custom = customCrops.get(id);
+                const ext = custom ? custom.ext : 'webp';
+                const displayFilename = `${getBaseFilename(item)}.${ext}`;
+
+                const card = document.createElement('div');
+                card.className = 'stage-card' + (custom ? ' is-cropped' : '');
+
+                const thumbWrap = document.createElement('div');
+                thumbWrap.className = 'stage-thumb-wrap';
+                thumbWrap.title = 'Нажмите, чтобы выбрать область экрана 16:9';
+                thumbWrap.onclick = () => openCropModal(id);
+
+                const img = document.createElement('img');
+                img.src = (custom && custom.previewUrl) || autoThumbUrls.get(id) || PLACEHOLDER_SVG;
+                img.alt = displayFilename;
+                img.dataset.itemId = id;
+                if (!custom && !autoThumbUrls.has(id)) {
+                    observer.observe(img);
+                }
+
+                const pill = document.createElement('div');
+                pill.className = 'stage-pill';
+                pill.textContent = custom ? '✂️ Свой кадр 16:9' : 'Авто-кроп 16:9';
+
+                const removeBtn = document.createElement('button');
+                removeBtn.type = 'button';
+                removeBtn.className = 'stage-remove';
+                removeBtn.title = 'Убрать фото из очереди отправки';
+                removeBtn.textContent = '✕';
+                removeBtn.onclick = (ev) => {
+                    ev.stopPropagation();
+                    removeStagingItem(id);
+                };
+
+                thumbWrap.appendChild(img);
+                thumbWrap.appendChild(pill);
+                thumbWrap.appendChild(removeBtn);
+
+                const body = document.createElement('div');
+                body.className = 'stage-body';
+
+                const fname = document.createElement('div');
+                fname.className = 'filename';
+                fname.title = displayFilename;
+                fname.textContent = displayFilename;
+
+                const actions = document.createElement('div');
+                actions.className = 'stage-actions';
+
+                const resetBtn = document.createElement('button');
+                resetBtn.type = 'button';
+                resetBtn.className = 'btn-ghost btn-sm';
+                resetBtn.title = 'Вернуть стандартный авто-кроп';
+                resetBtn.textContent = '↺';
+                resetBtn.style.display = custom ? 'inline-flex' : 'none';
+                resetBtn.onclick = () => resetCustomCropForItem(id);
+
+                const cropBtn = document.createElement('button');
+                cropBtn.type = 'button';
+                cropBtn.className = 'btn-sm';
+                cropBtn.textContent = '✂️ Кадр';
+                cropBtn.onclick = () => openCropModal(id);
+
+                actions.appendChild(resetBtn);
+                actions.appendChild(cropBtn);
+
+                body.appendChild(fname);
+                body.appendChild(actions);
+
+                card.appendChild(thumbWrap);
+                card.appendChild(body);
+
+                frag.appendChild(card);
+                stagingCardRefs.set(id, { card, img, pill, resetBtn, fname });
+            });
+
+            stagingGrid.appendChild(frag);
+            updateStagingCounters();
+        }
+
+        function refreshSingleStagingCard(itemId) {
+            const ref = stagingCardRefs.get(itemId);
+            const item = pickedItems.find(x => x.id === itemId);
+            if (!ref || !item) return;
+
+            const custom = customCrops.get(itemId);
+            const ext = custom ? custom.ext : 'webp';
+            const displayFilename = `${getBaseFilename(item)}.${ext}`;
+
+            ref.card.classList.toggle('is-cropped', Boolean(custom));
+            ref.pill.textContent = custom ? '✂️ Свой кадр 16:9' : 'Авто-кроп 16:9';
+            ref.resetBtn.style.display = custom ? 'inline-flex' : 'none';
+            ref.fname.textContent = displayFilename;
+            ref.fname.title = displayFilename;
+
+            if (custom && custom.previewUrl) {
+                ref.img.src = custom.previewUrl;
+            } else if (autoThumbUrls.has(itemId)) {
+                ref.img.src = autoThumbUrls.get(itemId);
+            } else {
+                ref.img.src = PLACEHOLDER_SVG;
+                thumbFetchQueue.push({ item, img: ref.img });
+                pumpThumbQueue();
+            }
+            updateStagingCounters();
+        }
+
+        function removeStagingItem(itemId) {
+            const c = customCrops.get(itemId);
+            if (c && c.previewUrl) {
+                try { URL.revokeObjectURL(c.previewUrl); } catch (_) {}
+            }
+            customCrops.delete(itemId);
+            pickedItems = pickedItems.filter(x => x.id !== itemId);
+            renderStagingGrid();
+        }
+
+        function resetCustomCropForItem(itemId) {
+            const c = customCrops.get(itemId);
+            if (c && c.previewUrl) {
+                try { URL.revokeObjectURL(c.previewUrl); } catch (_) {}
+            }
+            customCrops.delete(itemId);
+            refreshSingleStagingCard(itemId);
+        }
+
+        function resetAllCustomCrops() {
+            for (const c of customCrops.values()) {
+                if (c && c.previewUrl) {
+                    try { URL.revokeObjectURL(c.previewUrl); } catch (_) {}
+                }
+            }
+            customCrops.clear();
+            pickedItems.forEach(it => refreshSingleStagingCard(it.id));
+            toast('info', 'Все фото возвращены к стандартному авто-кропу 16:9');
+        }
+
+        // ====== 16:9 INTERACTIVE CROP EDITOR ======
+        const cropEditor = {
+            open: false,
+            itemId: null,
+            natW: 0,
+            natH: 0,
+            maxNormW: 1, // доля ширины исходника при scale = 1.0 (макс. 16:9)
+            maxNormH: 1, // доля высоты исходника при scale = 1.0 (макс. 16:9)
+            scale: 1.0,  // 0.25 .. 1.0 (обратная величина зума 4.0x .. 1.0x)
+            rect: { x: 0, y: 0, w: 1, h: 1 }, // нормализованные координаты [0..1]
+            drag: null,  // { mode: 'move'|'nw'|'ne'|'sw'|'se', startX, startY, startRect, stageW, stageH }
+            loadSeq: 0,
+        };
+
+        function computeMax16x9Norm(natW, natH) {
+            const imgAspect = natW / natH;
+            if (imgAspect >= SCREEN_ASPECT) {
+                // Фото шире 16:9: вписываем по полной высоте
+                const maxW = (natH * SCREEN_ASPECT) / natW;
+                return { maxNormW: Math.min(1, maxW), maxNormH: 1 };
+            } else {
+                // Фото уже/выше 16:9 (вертикальное 9:16, 3:4, 4:3): вписываем по полной ширине
+                const maxH = (natW / SCREEN_ASPECT) / natH;
+                return { maxNormW: 1, maxNormH: Math.min(1, maxH) };
+            }
+        }
+
+        function clampCropRect(x, y, scale) {
+            const s = Math.max(0.25, Math.min(1.0, scale));
+            const w = cropEditor.maxNormW * s;
+            const h = cropEditor.maxNormH * s;
+            const cx = Math.max(0, Math.min(1 - w, x));
+            const cy = Math.max(0, Math.min(1 - h, y));
+            return { scale: s, rect: { x: cx, y: cy, w, h } };
+        }
+
+        function fitCropStageToWorkspace() {
+            if (!cropEditor.open || !cropEditor.natW || !cropEditor.natH) return;
+            const pad = 28;
+            const availW = Math.max(120, cropWorkspace.clientWidth - pad);
+            const availH = Math.max(120, cropWorkspace.clientHeight - pad);
+            const ratio = Math.min(availW / cropEditor.natW, availH / cropEditor.natH);
+            const dispW = Math.max(60, Math.round(cropEditor.natW * ratio));
+            const dispH = Math.max(60, Math.round(cropEditor.natH * ratio));
+            cropImg.style.width = `${dispW}px`;
+            cropImg.style.height = `${dispH}px`;
+            renderCropBoxOverlay();
+        }
+
+        function renderCropBoxOverlay() {
+            const dispW = cropImg.clientWidth;
+            const dispH = cropImg.clientHeight;
+            if (!dispW || !dispH) return;
+
+            const { x, y, w, h } = cropEditor.rect;
+            cropBox.style.left = `${x * dispW}px`;
+            cropBox.style.top = `${y * dispH}px`;
+            cropBox.style.width = `${w * dispW}px`;
+            cropBox.style.height = `${h * dispH}px`;
+
+            const zoom = 1 / cropEditor.scale;
+            cropZoomLabel.textContent = `${zoom.toFixed(2)}×`;
+            cropZoomSlider.value = String(Math.round(zoom * 100));
+
+            const srcW = Math.round(w * cropEditor.natW);
+            const srcH = Math.round(h * cropEditor.natH);
+            const lowRes = srcW < 1280 || srcH < 720;
+            cropResInfo.textContent = `Фрагмент: ${srcW} × ${srcH} px → Экран: ${SCREEN_WIDTH} × ${SCREEN_HEIGHT} px` + (lowRes ? ' (сильное увеличение)' : '');
+            cropResInfo.classList.toggle('warn', lowRes);
+        }
+
+        async function fetchFullUncroppedImage(item) {
+            if (fullImageCache.has(item.id)) {
+                const hit = fullImageCache.get(item.id);
+                // Обновим порядок LRU
+                fullImageCache.delete(item.id);
+                fullImageCache.set(item.id, hit);
+                return hit;
+            }
+
+            const baseUrl = item.mediaFile && item.mediaFile.baseUrl;
+            if (!baseUrl) throw new Error('Отсутствует baseUrl у выбранного фото');
+
+            // Запрашиваем полный кадр БЕЗ флага -c (сохраняются исходные пропорции и ориентация, конвертация HEIC->WebP)
+            let resp = await fetch(baseUrl + '=w3840-h3840-rw', {
+                headers: { 'Authorization': 'Bearer ' + accessToken }
+            });
+            if (!resp.ok) {
+                resp = await fetch(baseUrl + '=w2560-h2560', {
+                    headers: { 'Authorization': 'Bearer ' + accessToken }
+                });
+            }
+            if (!resp.ok) {
+                throw new Error(`HTTP ${resp.status} при загрузке оригинала`);
+            }
+
+            const blob = await resp.blob();
+            const objUrl = URL.createObjectURL(blob);
+
+            const dims = await new Promise((resolve, reject) => {
+                const probe = new Image();
+                probe.onload = () => resolve({ natW: probe.naturalWidth, natH: probe.naturalHeight });
+                probe.onerror = () => reject(new Error('Не удалось декодировать изображение'));
+                probe.src = objUrl;
+            });
+
+            if (fullImageCache.size >= FULL_CACHE_LIMIT) {
+                const oldestKey = fullImageCache.keys().next().value;
+                const oldest = fullImageCache.get(oldestKey);
+                if (oldest && oldest.url) {
+                    try { URL.revokeObjectURL(oldest.url); } catch (_) {}
+                }
+                fullImageCache.delete(oldestKey);
+            }
+
+            const entry = { url: objUrl, natW: dims.natW, natH: dims.natH };
+            fullImageCache.set(item.id, entry);
+            return entry;
+        }
+
+        async function openCropModal(itemId) {
+            const idx = pickedItems.findIndex(x => x.id === itemId);
+            if (idx === -1) return;
+            const item = pickedItems[idx];
+
+            cropEditor.open = true;
+            cropEditor.itemId = itemId;
+            const seq = ++cropEditor.loadSeq;
+
+            cropModalTitle.textContent = `${getBaseFilename(item)} (${idx + 1} / ${pickedItems.length})`;
+            cropPrevBtn.disabled = idx <= 0;
+            cropNextBtn.disabled = idx >= pickedItems.length - 1;
+
+            cropModalBackdrop.classList.add('open');
+            cropStage.style.display = 'none';
+            cropLoadingText.textContent = 'Загружаем необрезанный оригинал…';
+            cropLoading.classList.add('show');
+            cropApplyBtn.disabled = true;
+
+            try {
+                const full = await fetchFullUncroppedImage(item);
+                if (!cropEditor.open || cropEditor.loadSeq !== seq) return;
+
+                cropEditor.natW = full.natW;
+                cropEditor.natH = full.natH;
+                const { maxNormW, maxNormH } = computeMax16x9Norm(full.natW, full.natH);
+                cropEditor.maxNormW = maxNormW;
+                cropEditor.maxNormH = maxNormH;
+
+                const saved = customCrops.get(itemId);
+                if (saved && saved.rect) {
+                    const clamped = clampCropRect(saved.rect.x, saved.rect.y, saved.scale || (saved.rect.w / maxNormW));
+                    cropEditor.scale = clamped.scale;
+                    cropEditor.rect = clamped.rect;
+                } else {
+                    const clamped = clampCropRect((1 - maxNormW) / 2, (1 - maxNormH) / 2, 1.0);
+                    cropEditor.scale = clamped.scale;
+                    cropEditor.rect = clamped.rect;
+                }
+
+                await new Promise((resolve, reject) => {
+                    cropImg.onload = resolve;
+                    cropImg.onerror = reject;
+                    cropImg.src = full.url;
+                });
+                if (!cropEditor.open || cropEditor.loadSeq !== seq) return;
+
+                cropLoading.classList.remove('show');
+                cropStage.style.display = 'inline-block';
+                cropApplyBtn.disabled = false;
+                requestAnimationFrame(fitCropStageToWorkspace);
+            } catch (e) {
+                log(`Ошибка загрузки оригинала для кадрирования (${itemId}): ${e}`, 'error', true);
+                closeCropModal();
+            }
+        }
+
+        function closeCropModal() {
+            cropEditor.open = false;
+            cropEditor.drag = null;
+            cropEditor.loadSeq++;
+            cropModalBackdrop.classList.remove('open');
+        }
+
+        function setCropZoomAroundCenter(newZoom) {
+            const clampedZoom = Math.max(1.0, Math.min(4.0, newZoom));
+            const newScale = 1.0 / clampedZoom;
+            const centerX = cropEditor.rect.x + cropEditor.rect.w / 2;
+            const centerY = cropEditor.rect.y + cropEditor.rect.h / 2;
+            const newW = cropEditor.maxNormW * newScale;
+            const newH = cropEditor.maxNormH * newScale;
+            const res = clampCropRect(centerX - newW / 2, centerY - newH / 2, newScale);
+            cropEditor.scale = res.scale;
+            cropEditor.rect = res.rect;
+            renderCropBoxOverlay();
+        }
+
+        function encodeCanvasBlob(canvas, type, quality) {
+            return new Promise((resolve) => canvas.toBlob(resolve, type, quality));
+        }
+
+        async function applyCurrentCrop() {
+            if (!cropEditor.open || !cropEditor.itemId) return;
+            const itemId = cropEditor.itemId;
+            setButtonLoading(cropApplyBtn, true, 'Кропаю…');
+
+            try {
+                const sx = Math.max(0, Math.round(cropEditor.rect.x * cropEditor.natW));
+                const sy = Math.max(0, Math.round(cropEditor.rect.y * cropEditor.natH));
+                const sw = Math.max(1, Math.min(cropEditor.natW - sx, Math.round(cropEditor.rect.w * cropEditor.natW)));
+                const sh = Math.max(1, Math.min(cropEditor.natH - sy, Math.round(cropEditor.rect.h * cropEditor.natH)));
+
+                const outCanvas = document.createElement('canvas');
+                outCanvas.width = SCREEN_WIDTH;
+                outCanvas.height = SCREEN_HEIGHT;
+                const ctx = outCanvas.getContext('2d');
+                ctx.imageSmoothingEnabled = true;
+                ctx.imageSmoothingQuality = 'high';
+                ctx.drawImage(cropImg, sx, sy, sw, sh, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+
+                let blob = await encodeCanvasBlob(outCanvas, 'image/webp', WEBP_QUALITY);
+                let ext = 'webp';
+                // Защита от старых WebKit, где canvas.toBlob('image/webp') возвращает image/png
+                if (!blob || blob.type !== 'image/webp') {
+                    blob = await encodeCanvasBlob(outCanvas, 'image/jpeg', 0.92);
+                    ext = 'jpg';
+                }
+                if (!blob) throw new Error('Не удалось сформировать изображение');
+
+                // Лёгкое превью 480x270 для карточки очереди
+                const prevCanvas = document.createElement('canvas');
+                prevCanvas.width = 480;
+                prevCanvas.height = 270;
+                const pctx = prevCanvas.getContext('2d');
+                pctx.imageSmoothingEnabled = true;
+                pctx.imageSmoothingQuality = 'medium';
+                pctx.drawImage(outCanvas, 0, 0, 480, 270);
+                const prevBlob = await encodeCanvasBlob(prevCanvas, 'image/webp', 0.82) || blob;
+                const previewUrl = URL.createObjectURL(prevBlob);
+
+                const prevEntry = customCrops.get(itemId);
+                if (prevEntry && prevEntry.previewUrl) {
+                    try { URL.revokeObjectURL(prevEntry.previewUrl); } catch (_) {}
+                }
+
+                customCrops.set(itemId, {
+                    rect: { ...cropEditor.rect },
+                    scale: cropEditor.scale,
+                    blob,
+                    ext,
+                    previewUrl,
+                });
+
+                refreshSingleStagingCard(itemId);
+                log(`Кадр 1920×1080 сохранён для ${itemId} (${(blob.size / 1024).toFixed(0)} КБ, .${ext})`, 'success');
+                toast('success', 'Кадр 1920×1080 сохранён');
+                closeCropModal();
+            } catch (e) {
+                log('Ошибка при кадрировании: ' + e, 'error', true);
+            } finally {
+                setButtonLoading(cropApplyBtn, false);
+                cropApplyBtn.disabled = false;
+            }
+        }
+
+        function initCropModalEvents() {
+            cropCloseBtn.onclick = closeCropModal;
+            cropCancelBtn.onclick = closeCropModal;
+            cropApplyBtn.onclick = applyCurrentCrop;
+
+            cropResetAutoBtn.onclick = () => {
+                if (cropEditor.itemId) {
+                    resetCustomCropForItem(cropEditor.itemId);
+                    toast('info', 'Возвращён стандартный авто-кроп 16:9');
+                }
+                closeCropModal();
+            };
+
+            cropPrevBtn.onclick = () => {
+                const idx = pickedItems.findIndex(x => x.id === cropEditor.itemId);
+                if (idx > 0) openCropModal(pickedItems[idx - 1].id);
+            };
+
+            cropNextBtn.onclick = () => {
+                const idx = pickedItems.findIndex(x => x.id === cropEditor.itemId);
+                if (idx !== -1 && idx + 1 < pickedItems.length) openCropModal(pickedItems[idx + 1].id);
+            };
+
+            cropModalBackdrop.addEventListener('click', (ev) => {
+                if (ev.target === cropModalBackdrop) closeCropModal();
+            });
+
+            window.addEventListener('resize', () => {
+                if (cropEditor.open) fitCropStageToWorkspace();
+            });
+
+            window.addEventListener('keydown', (ev) => {
+                if (!cropEditor.open) return;
+                if (ev.key === 'Escape') {
+                    ev.preventDefault();
+                    closeCropModal();
+                } else if (ev.key === 'Enter') {
+                    ev.preventDefault();
+                    if (!cropApplyBtn.disabled) applyCurrentCrop();
+                }
+            });
+
+            cropZoomSlider.addEventListener('input', () => {
+                setCropZoomAroundCenter(Number(cropZoomSlider.value) / 100);
+            });
+
+            cropWorkspace.addEventListener('wheel', (ev) => {
+                if (!cropEditor.open || !cropEditor.natW) return;
+                ev.preventDefault();
+                const curZoom = 1 / cropEditor.scale;
+                const factor = ev.deltaY < 0 ? 1.08 : (1 / 1.08);
+                setCropZoomAroundCenter(curZoom * factor);
+            }, { passive: false });
+
+            cropAlignTopBtn.onclick = () => {
+                const res = clampCropRect(cropEditor.rect.x, 0, cropEditor.scale);
+                cropEditor.rect = res.rect;
+                renderCropBoxOverlay();
+            };
+            cropAlignCenterBtn.onclick = () => {
+                const res = clampCropRect((1 - cropEditor.rect.w) / 2, (1 - cropEditor.rect.h) / 2, cropEditor.scale);
+                cropEditor.rect = res.rect;
+                renderCropBoxOverlay();
+            };
+            cropAlignBottomBtn.onclick = () => {
+                const res = clampCropRect(cropEditor.rect.x, 1 - cropEditor.rect.h, cropEditor.scale);
+                cropEditor.rect = res.rect;
+                renderCropBoxOverlay();
+            };
+            cropMaxFitBtn.onclick = () => {
+                const res = clampCropRect((1 - cropEditor.maxNormW) / 2, (1 - cropEditor.maxNormH) / 2, 1.0);
+                cropEditor.scale = res.scale;
+                cropEditor.rect = res.rect;
+                renderCropBoxOverlay();
+            };
+
+            // Pointer drag (перемещение и масштабирование за угловые маркеры для мыши и тач-экранов)
+            cropBox.addEventListener('pointerdown', (ev) => {
+                if (!cropEditor.open) return;
+                const stageW = cropImg.clientWidth;
+                const stageH = cropImg.clientHeight;
+                if (!stageW || !stageH) return;
+
+                ev.preventDefault();
+                ev.stopPropagation();
+                const handle = ev.target && ev.target.dataset && ev.target.dataset.handle;
+                cropEditor.drag = {
+                    pointerId: ev.pointerId,
+                    mode: handle || 'move',
+                    startX: ev.clientX,
+                    startY: ev.clientY,
+                    startRect: { ...cropEditor.rect },
+                    startScale: cropEditor.scale,
+                    stageW,
+                    stageH,
+                };
+                cropBox.setPointerCapture(ev.pointerId);
+            });
+
+            cropBox.addEventListener('pointermove', (ev) => {
+                const d = cropEditor.drag;
+                if (!d || d.pointerId !== ev.pointerId) return;
+                ev.preventDefault();
+
+                const dx = (ev.clientX - d.startX) / d.stageW;
+                const dy = (ev.clientY - d.startY) / d.stageH;
+
+                if (d.mode === 'move') {
+                    const res = clampCropRect(d.startRect.x + dx, d.startRect.y + dy, d.startScale);
+                    cropEditor.rect = res.rect;
+                    renderCropBoxOverlay();
+                    return;
+                }
+
+                // Масштабирование за угол с фиксацией противоположного угла и пропорции 16:9
+                const anchorX = (d.mode === 'nw' || d.mode === 'sw') ? (d.startRect.x + d.startRect.w) : d.startRect.x;
+                const anchorY = (d.mode === 'nw' || d.mode === 'ne') ? (d.startRect.y + d.startRect.h) : d.startRect.y;
+
+                const desiredW = (d.mode === 'nw' || d.mode === 'sw') ? (d.startRect.w - dx) : (d.startRect.w + dx);
+                const desiredH = (d.mode === 'nw' || d.mode === 'ne') ? (d.startRect.h - dy) : (d.startRect.h + dy);
+
+                const scaleFromW = desiredW / cropEditor.maxNormW;
+                const scaleFromH = desiredH / cropEditor.maxNormH;
+                let newScale = (scaleFromW + scaleFromH) / 2;
+
+                // Не даём рамке выйти за пределы изображения относительно зафиксированного угла
+                const maxAvailW = (d.mode === 'nw' || d.mode === 'sw') ? anchorX : (1 - anchorX);
+                const maxAvailH = (d.mode === 'nw' || d.mode === 'ne') ? anchorY : (1 - anchorY);
+                const maxScaleBound = Math.min(1.0, maxAvailW / cropEditor.maxNormW, maxAvailH / cropEditor.maxNormH);
+                newScale = Math.max(0.25, Math.min(maxScaleBound, newScale));
+
+                const newW = cropEditor.maxNormW * newScale;
+                const newH = cropEditor.maxNormH * newScale;
+                const newX = (d.mode === 'nw' || d.mode === 'sw') ? (anchorX - newW) : anchorX;
+                const newY = (d.mode === 'nw' || d.mode === 'ne') ? (anchorY - newH) : anchorY;
+
+                const res = clampCropRect(newX, newY, newScale);
+                cropEditor.scale = res.scale;
+                cropEditor.rect = res.rect;
+                renderCropBoxOverlay();
+            });
+
+            const endDrag = (ev) => {
+                if (cropEditor.drag && cropEditor.drag.pointerId === ev.pointerId) {
+                    try { cropBox.releasePointerCapture(ev.pointerId); } catch (_) {}
+                    cropEditor.drag = null;
+                }
+            };
+            cropBox.addEventListener('pointerup', endDrag);
+            cropBox.addEventListener('pointercancel', endDrag);
+        }
+
+        // ====== DOWNLOAD & UPLOAD TO SERVER ======
         async function downloadAndUpload() {
-            if (!sessionId) { log('Сначала создайте сессию и откройте Picker', 'warn', true); return; }
+            if (!sessionId && pickedItems.length === 0) {
+                log('Сначала создайте сессию и откройте Picker', 'warn', true);
+                return;
+            }
             if (!accessToken) { log('Нет accessToken', 'warn', true); return; }
 
             setButtonLoading(downloadBtn, true, 'Обрабатываю…');
             authBtn.disabled = true;
             pickerBtn.disabled = true;
+            previewPickedBtn.disabled = true;
 
-            setProgress(true, 0, 'Ожидаем завершения выбора в Picker…');
-            log('Ожидаем завершения выбора в Picker...');
+            // Если очередь предпросмотра ещё не была загружена — дожидаемся Picker и получаем список, сохраняя прежний 1-клик сценарий
+            if (loadedSessionId !== sessionId || pickedItems.length === 0) {
+                setProgress(true, 0, 'Ожидаем завершения выбора в Picker…');
+                log('Ожидаем завершения выбора в Picker...');
 
-            try {
-                await waitForMediaItemsSet();
-            } catch (e) {
-                log('Ошибка ожидания mediaItemsSet: ' + e, 'error', true);
-                setProgress(false);
-                cleanupAfterDownload();
-                return;
-            }
+                try {
+                    await waitForMediaItemsSet();
+                } catch (e) {
+                    log('Ошибка ожидания mediaItemsSet: ' + e, 'error', true);
+                    setProgress(false);
+                    cleanupAfterDownload();
+                    return;
+                }
 
-            setProgress(true, 5, 'Получаем список выбранных…');
-            log('Получаем список выбранных элементов...');
+                setProgress(true, 5, 'Получаем список выбранных…');
+                log('Получаем список выбранных элементов...');
 
-            try {
-                pickedItems = await fetchPickedMediaItems();
-            } catch (e) {
-                log('Ошибка получения mediaItems: ' + e, 'error', true);
-                setProgress(false);
-                cleanupAfterDownload();
-                return;
+                try {
+                    pickedItems = await fetchPickedMediaItems();
+                    loadedSessionId = sessionId;
+                } catch (e) {
+                    log('Ошибка получения mediaItems: ' + e, 'error', true);
+                    setProgress(false);
+                    cleanupAfterDownload();
+                    return;
+                }
             }
 
             pickedCount.textContent = String(pickedItems.length);
-            log('Выбрано элементов: ' + pickedItems.length, 'info', true);
+            log(`Отправляем элементов: ${pickedItems.length} (ручной кадр: ${customCrops.size}, авто-кроп: ${pickedItems.length - customCrops.size})`, 'info', true);
 
             if (pickedItems.length === 0) {
                 log('Нечего скачивать', 'warn', true);
@@ -1199,15 +2487,17 @@
 
             let ok = 0;
             let fail = 0;
+            const succeededIds = new Set();
 
             for (let i = 0; i < pickedItems.length; i++) {
                 const item = pickedItems[i];
-                const pct = Math.round(((i) / pickedItems.length) * 100);
+                const pct = Math.round((i / pickedItems.length) * 100);
                 setProgress(true, pct, `Обработка ${i + 1}/${pickedItems.length} (успех: ${ok}, ошибка: ${fail})`);
 
                 try {
                     await processAndUploadItem(item);
                     ok++;
+                    succeededIds.add(item.id);
                 } catch (e) {
                     fail++;
                     log(`Ошибка по элементу ${item.id || '???'}: ` + e, 'error', true);
@@ -1215,41 +2505,66 @@
             }
 
             setProgress(true, 100, `Готово. Успех: ${ok}, Ошибка: ${fail}`);
-            toast('success', `Готово: успех ${ok}, ошибок ${fail}`);
-            log('Готово: все элементы обработаны (успешные и с ошибкой).');
+            toast(fail ? 'warn' : 'success', `Готово: успех ${ok}, ошибок ${fail}`);
+            log('Готово: все элементы обработаны.');
             setTimeout(() => setProgress(false), 1200);
+
+            if (fail === 0) {
+                clearStagingState();
+            } else {
+                // Оставляем в очереди только упавшие элементы для повторной отправки
+                for (const id of succeededIds) {
+                    const c = customCrops.get(id);
+                    if (c && c.previewUrl) {
+                        try { URL.revokeObjectURL(c.previewUrl); } catch (_) {}
+                    }
+                    customCrops.delete(id);
+                }
+                pickedItems = pickedItems.filter(it => !succeededIds.has(it.id));
+                renderStagingGrid();
+            }
 
             cleanupAfterDownload();
         }
 
         function cleanupAfterDownload() {
             setButtonLoading(downloadBtn, false);
+            updateStagingCounters();
             authBtn.disabled = false;
             pickerBtn.disabled = !accessToken;
-            downloadBtn.disabled = false;
+            previewPickedBtn.disabled = !sessionId || !accessToken;
+            downloadBtn.disabled = pickedItems.length === 0 && !sessionId;
         }
 
         async function processAndUploadItem(item) {
             const id = item.id;
+            const custom = customCrops.get(id);
+            const baseName = getBaseFilename(item);
 
-            let filename = (item.mediaFile && item.mediaFile.filename) || (item.filename || (id + '.jpg'));
-            filename = filename.replace(/\.[^/.]+$/, "") + ".webp";
+            let blob;
+            let filename;
 
-            const baseUrl = item.mediaFile && item.mediaFile.baseUrl ? item.mediaFile.baseUrl : null;
-            if (!baseUrl) { log(`Нет baseUrl для item ${id}, пропускаем`, 'warn'); return; }
+            if (custom && custom.blob) {
+                blob = custom.blob;
+                filename = `${baseName}.${custom.ext || 'webp'}`;
+                log(`Используем выбранный вручную кадр 1920×1080 для ${filename} (${(blob.size / 1024).toFixed(0)} КБ)...`);
+            } else {
+                filename = `${baseName}.webp`;
+                const baseUrl = item.mediaFile && item.mediaFile.baseUrl ? item.mediaFile.baseUrl : null;
+                if (!baseUrl) { log(`Нет baseUrl для item ${id}, пропускаем`, 'warn'); return; }
 
-            const downloadUrl = baseUrl + '=w1920-h1080-c-rw';
+                const downloadUrl = baseUrl + '=w1920-h1080-c-rw';
+                log(`Скачиваем авто-кроп ${filename} (${id})...`);
+                const imgResp = await fetch(downloadUrl, { headers: { 'Authorization': 'Bearer ' + accessToken } });
 
-            log(`Скачиваем ${filename} (${id})...`);
-            const imgResp = await fetch(downloadUrl, { headers: { 'Authorization': 'Bearer ' + accessToken } });
+                if (!imgResp.ok) {
+                    const t = await imgResp.text();
+                    log(`Ошибка скачивания ${id}: ${imgResp.status} ${imgResp.statusText} ${t}`, 'error', true);
+                    throw new Error('download failed');
+                }
 
-            if (!imgResp.ok) {
-                const t = await imgResp.text();
-                log(`Ошибка скачивания ${id}: ${imgResp.status} ${imgResp.statusText} ${t}`, 'error', true);
-                throw new Error('download failed');
+                blob = await imgResp.blob();
             }
-
-            const blob = await imgResp.blob();
 
             const formData = new FormData();
             formData.append('file', blob, filename);
