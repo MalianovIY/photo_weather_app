@@ -1,0 +1,21 @@
+#!/bin/bash
+# curl shim for photo_weather_app v2:
+# Routes legacy IQAir / AirVisual calls made by rust/photo_weather_app
+# to the free Open-Meteo / MET Norway weather_provider.py adapter,
+# and delegates any other curl invocation transparently to /usr/bin/curl.
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+APP_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+for arg in "$@"; do
+    case "$arg" in
+        *"iqair.com/api/getClusters"*)
+            exec /usr/bin/python3 "$APP_ROOT/python/weather_provider.py" --mode clusters
+            ;;
+        *"website-api.airvisual.com/v1/stations/"*)
+            exec /usr/bin/python3 "$APP_ROOT/python/weather_provider.py" --mode station
+            ;;
+    esac
+done
+
+exec /usr/bin/curl "$@"

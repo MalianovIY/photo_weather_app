@@ -1,24 +1,31 @@
 #!/bin/bash
 set -e
 
-# This script runs INSIDE the artifact directory on the remote machine.
-echo "Running application..."
+# Resolve root directory of this release (works via symlink too)
+ROOT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+cd "$ROOT_DIR"
+
+echo "Running photo_weather_app v$(cat VERSION 2>/dev/null || echo '2.0.0') from $ROOT_DIR..."
+
+# 0. Prepend local bin/ so rust/photo_weather_app uses our free Open-Meteo weather adapter
+export PATH="$ROOT_DIR/bin:$PATH"
 
 # 1. Load Environment
 if [ -f .env ]; then
-    export $(grep -vE '^#|^$' .env | xargs)
-    echo "Exported:"
-    grep -v '^#' .env
+    set -a
+    # shellcheck disable=SC1091
+    source <(grep -vE '^\s*#|^\s*$' .env)
+    set +a
+    echo "Environment loaded from .env"
 else
     echo "Error: .env file not found. Run ./setup.sh first."
     exit 1
 fi
-# Relative paths from where the script is run (root of artifact)
+
 SERVER_DIR="python/server"
 PYTHON_DIR="python"
 RUST_BIN="rust/photo_weather_app"
 
-# Check for venv in standard locations
 if [ -f ".venv/bin/python3" ] && [ -x ".venv/bin/python3" ]; then
     VENV_PYTHON=".venv/bin/python3"
 else
@@ -26,12 +33,9 @@ else
     VENV_PYTHON="python3"
 fi
 
-# 2. Inject Client ID
+# 2. Inject Google Client ID
 echo "Injecting Google Client ID..."
 if [ -f "$SERVER_DIR/index.html" ]; then
-    # Use standard sed -i without empty backup string for Linux compatibility.
-    # If running on macOS dev, this might fail, but this script is primarily for the artifact/remote.
-    # To be safe for both, we can detect OS, but let's assume Linux target for the artifact run script.
     if [[ "$OSTYPE" == "darwin"* ]]; then
         sed -i '' "s/__GOOGLE_CLIENT_ID__/$APP_GOOGLE_CLIENT_ID/g" "$SERVER_DIR/index.html"
     else
@@ -42,25 +46,35 @@ else
 fi
 
 # 3. Configure Paths for App
-# Resolve absolute paths for the application runtime if needed, 
-# but internally apps should handle relative paths or we pass $(pwd)
-ROOT_DIR=$(pwd)
 export APP_PYTHON_VENV_PATH="$ROOT_DIR/$VENV_PYTHON"
 if [ "$VENV_PYTHON" == "python3" ]; then
-    APP_PYTHON_VENV_PATH="python3"
+    export APP_PYTHON_VENV_PATH="python3"
 fi
+export APP_GOOGLE_PHOTO_SYNC_SCRIPT="$ROOT_DIR/$PYTHON_DIR/google_photo_sync.py"
 export APP_GOOGLE_CLIENT_SECRET_FILE="$ROOT_DIR/$SERVER_DIR/$APP_GOOGLE_CLIENT_SECRET_FILE"
 export APP_WIND_DIRS_DIR="$ROOT_DIR/assets/wind_dirs"
 export APP_UPLOADS_DIR="$ROOT_DIR/assets/uploads"
-# Server SSL certs are relative to server execution directory (which connects to .env)
 
 # Handle SSL Certificates path
-if [ ! -d "$APP_SSL_CERT_DIR" ]; then
-    echo "SSL Certificates directory not found: $APP_SSL_CERT_DIR"
+if [ ! -d "$APP_SSL_CERT_DIR" ] && [ ! -d "$SERVER_DIR/$APP_SSL_CERT_DIR" ]; then
+    if [ -d "/etc/letsencrypt/live/$APP_SSL_CERT_DIR" ]; then
+        export APP_SSL_CERT_DIR="/etc/letsencrypt/live/$APP_SSL_CERT_DIR"
+        echo "Found certificates in $APP_SSL_CERT_DIR"
+    fi
 fi
 
-# 4. Start Server
-# Determine if we need sudo for port binding (port < 1024)
+# 4. Wait for X11 Display (:0) to be ready on boot
+export DISPLAY="${DISPLAY:-:0}"
+export XAUTHORITY="${XAUTHORITY:-/home/ivan/.Xauthority}"
+for _ in $(seq 1 20); do
+    if [ -S /tmp/.X11-unix/X0 ]; then
+        break
+    fi
+    echo "Waiting for X11 display $DISPLAY..."
+    sleep 1
+done
+
+# 5. Start HTTPS Photo Upload Server
 PORT=${APP_PORT:-443}
 USE_SUDO=""
 if [ "$PORT" -lt 1024 ]; then
@@ -68,25 +82,27 @@ if [ "$PORT" -lt 1024 ]; then
     USE_SUDO="sudo -E"
 fi
 
-# 4. Start Server
+SERVER_PID=""
+cleanup() {
+    echo "Stopping Python Server..."
+    if [ -n "$SERVER_PID" ]; then
+        $USE_SUDO kill "$SERVER_PID" 2>/dev/null || true
+    fi
+    $USE_SUDO pkill -f "python.*server.py" 2>/dev/null || true
+}
+trap cleanup EXIT INT TERM
+
 echo "Starting Python Server..."
-# Run in background
-(cd "$SERVER_DIR" && $USE_SUDO "$APP_PYTHON_VENV_PATH" server.py) &
+(cd "$SERVER_DIR" && exec $USE_SUDO "$APP_PYTHON_VENV_PATH" server.py) &
 SERVER_PID=$!
 
-# 5. Start Rust App
-echo "Starting Rust App..."
-export DISPLAY=:0
+# 6. Start Rust GUI App
+echo "Starting Rust App on DISPLAY=$DISPLAY..."
 if [ -f "$RUST_BIN" ]; then
     "$RUST_BIN"
 else
     echo "Error: Rust binary not found at $RUST_BIN."
-    $USE_SUDO kill $SERVER_PID
     exit 1
 fi
 
-# Cleanup
-echo "Stopping Python Server..."
-$USE_SUDO kill $SERVER_PID
 echo "Done."
-# change

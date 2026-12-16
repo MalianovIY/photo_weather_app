@@ -25,7 +25,7 @@ fi
 # Function to calculate MD5 of source files
 function calculate_source_hash {
     # Calculate hash of relevant source files contents
-    find rust python setup.sh run.sh -type f \( -not -path "*/__pycache__/*" -not -name "*.pyc" -not -name ".DS_Store" \) 2>/dev/null | sort | xargs cat | (md5 -q 2>/dev/null || md5sum | awk '{print $1}')
+    find rust python bin setup.sh run.sh VERSION -type f \( -not -path "*/__pycache__/*" -not -name "*.pyc" -not -name ".DS_Store" \) 2>/dev/null | sort | xargs cat | (md5 -q 2>/dev/null || md5sum | awk '{print $1}')
 }
 
 function build_mode {
@@ -99,9 +99,13 @@ function build_mode {
         exit 1
     fi
     
-    # Copy setup and run scripts INTO the artifact so it is self-contained
+    # Copy setup, run scripts, and bin shims INTO the artifact so it is self-contained
     cp ../setup.sh "$DEST/"
     cp ../run.sh "$DEST/"
+    [ -d "../bin" ] && cp -r ../bin "$DEST/" && chmod +x "$DEST/bin/"*
+    [ -f "../VERSION" ] && cp ../VERSION "$DEST/"
+    [ -f "../CHANGELOG.md" ] && cp ../CHANGELOG.md "$DEST/"
+    chmod +x "$DEST/run.sh" "$DEST/setup.sh" "$DEST/python/weather_provider.py" 2>/dev/null || true
     
     # Copy requirements (it might be in python/ already due to cp -r python/* but let's be sure where setup looks for it)
     # The setup.sh expects it in python/requirement.txt, which is handled by cp -r python/*
