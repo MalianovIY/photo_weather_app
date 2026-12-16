@@ -9,6 +9,7 @@ use image::{imageops::FilterType, GenericImageView};
 use std::ffi::OsStr;
 use std::fs;
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 // for system calls
 // to launch in background
 use tokio::runtime::Runtime;
@@ -70,7 +71,10 @@ fn main() -> Result<(), eframe::Error> {
 
 #[derive(Default)]
 struct PhotoApp {
+    /// Shuffled playback order for on-screen slideshow
     photos: Vec<String>,
+    /// Canonical sorted list used to detect directory additions/removals without false positives
+    sorted_photos: Vec<String>,
     current_photo_index: usize,
     current_texture: Option<egui::TextureHandle>,
     // Track which photo is actually loaded in the texture to avoid reloading
@@ -87,6 +91,8 @@ struct PhotoApp {
     
     // State
     last_photo_scan: f64,
+    last_advance_ts: Option<i64>,
+    rng_state: u64,
 }
 
 impl eframe::App for PhotoApp {
@@ -98,12 +104,16 @@ impl eframe::App for PhotoApp {
 
         let local_time = Local::now();
 
-        // Update photo every PHOTO_UPDATE seconds
-        if local_time.second() % PHOTO_UPDATE == 0 {
+        // Update photo every PHOTO_UPDATE seconds (once per timestamp second)
+        let now_ts = local_time.timestamp();
+        if local_time.second() % PHOTO_UPDATE == 0 && self.last_advance_ts != Some(now_ts) {
+            self.last_advance_ts = Some(now_ts);
             if !self.photos.is_empty() {
                 if self.current_photo_index + 1 < self.photos.len() {
                     self.current_photo_index += 1;
                 } else {
+                    let last_shown = self.photos.last().cloned();
+                    shuffle_photos(&mut self.photos, &mut self.rng_state, last_shown.as_deref());
                     self.current_photo_index = 0;
                 }
             }
@@ -259,6 +269,8 @@ impl PhotoApp {
             weather_box,
             weather_target,
             last_photo_scan: 0.0,
+            last_advance_ts: None,
+            rng_state: seed_rng_state(),
             ..Default::default()
         }
     }
@@ -372,35 +384,35 @@ impl PhotoApp {
     fn scan_for_new_photos(&mut self) {
         let directory = self.uploads_path.clone();
         if let Ok(entries) = fs::read_dir(&directory) {
-            let mut new_photos = Vec::new();
+            let mut new_sorted = Vec::new();
             for entry in entries {
                 if let Ok(entry) = entry {
-                     // Check extension
                     if let Some(ext) = Path::new(&entry.path()).extension().and_then(OsStr::to_str) {
-                         if ["jpg", "jpeg", "png", "webp"].iter().any(|&e| e.eq_ignore_ascii_case(ext)) {
-                             new_photos.push(entry.path().display().to_string());
-                         }
+                        if ["jpg", "jpeg", "png", "webp"].iter().any(|&e| e.eq_ignore_ascii_case(ext)) {
+                            new_sorted.push(entry.path().display().to_string());
+                        }
                     }
                 }
             }
-            
-            // Simple logic: replace list or append? 
-            // If we want a stable sort order, we should probably sort them.
-            new_photos.sort();
-            
-            // If the list changed, update it. 
-            // Note: If we just replace it, we might mess up the current index if the order changes.
-            // For now, let's just replace and reset index if needed, or keep index if valid.
-            if new_photos != self.photos {
-                println!("Photos updated. Found {} photos.", new_photos.len());
-                self.photos = new_photos;
-                if self.current_photo_index >= self.photos.len() {
-                    self.current_photo_index = 0;
+
+            // Canonical alphabetical list to detect real additions/deletions on disk
+            new_sorted.sort();
+
+            if new_sorted != self.sorted_photos {
+                println!("Photos updated. Found {} photos (shuffled for display).", new_sorted.len());
+                let prev_shown = self.loaded_photo_path.clone();
+                let mut shuffled = new_sorted.clone();
+                if self.rng_state == 0 {
+                    self.rng_state = seed_rng_state();
                 }
+                shuffle_photos(&mut shuffled, &mut self.rng_state, prev_shown.as_deref());
+
+                self.sorted_photos = new_sorted;
+                self.photos = shuffled;
+                self.current_photo_index = 0;
             }
-            
         } else {
-             eprintln!("Failed to read directory: {}", directory);
+            eprintln!("Failed to read directory: {}", directory);
         }
     }
 
@@ -457,4 +469,69 @@ impl PhotoApp {
         }
     }
 }
+
+fn seed_rng_state() -> u64 {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0x9E37_79B9_7F4A_7C15);
+    let pid = std::process::id() as u64;
+    let mut s = nanos ^ (pid.wrapping_mul(0xBF58_476D_1CE4_E5B9));
+    if s == 0 {
+        s = 0x9E37_79B9_7F4A_7C15;
+    }
+    splitmix64(&mut s)
+}
+
+fn splitmix64(state: &mut u64) -> u64 {
+    *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    let mut z = *state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+fn shuffle_photos(photos: &mut [String], rng_state: &mut u64, avoid_first: Option<&str>) {
+    let len = photos.len();
+    if len <= 1 {
+        return;
+    }
+    for i in (1..len).rev() {
+        let j = (splitmix64(rng_state) as usize) % (i + 1);
+        photos.swap(i, j);
+    }
+    if let Some(prev) = avoid_first {
+        if photos[0] == prev {
+            let swap_idx = 1 + ((splitmix64(rng_state) as usize) % (len - 1));
+            photos.swap(0, swap_idx);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shuffle_preserves_elements_and_avoids_immediate_repeat() {
+        let orig: Vec<String> = (0..25).map(|i| format!("IMG_{:04}.webp", i)).collect();
+        let mut items = orig.clone();
+        let mut rng = 123456789_u64;
+
+        shuffle_photos(&mut items, &mut rng, Some("IMG_0000.webp"));
+        assert_eq!(items.len(), orig.len());
+        assert_ne!(items, orig, "Shuffled order should differ from alphabetical");
+
+        let mut sorted_back = items.clone();
+        sorted_back.sort();
+        assert_eq!(sorted_back, orig, "Shuffle must be a permutation of all photos");
+
+        for _ in 0..50 {
+            let last = items.last().cloned().unwrap();
+            shuffle_photos(&mut items, &mut rng, Some(&last));
+            assert_ne!(items[0], last, "First photo of new cycle must not repeat last shown");
+        }
+    }
+}
+
 
