@@ -304,6 +304,22 @@
             color: rgba(255, 255, 255, .45);
         }
 
+        .field select {
+            border: 0;
+            outline: none;
+            background: transparent;
+            color: var(--text);
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            padding-right: 4px;
+        }
+
+        .field select option {
+            background: var(--bg);
+            color: var(--text);
+        }
+
         @media (prefers-color-scheme: light) {
             .field input::placeholder {
                 color: rgba(0, 0, 0, .38);
@@ -1095,6 +1111,16 @@
                 <div class="right">
                     <button id="downloadLocalBtn" class="btn-ghost" disabled>Скачать выделенные</button>
 
+                    <div class="field" title="Порядок сортировки фотографий в галерее">
+                        <span style="opacity:.75;">⇅</span>
+                        <select id="sortSelect" aria-label="Сортировка галереи">
+                            <option value="name_asc" selected>По имени (А → Я)</option>
+                            <option value="name_desc">По имени (Я → А)</option>
+                            <option value="created_desc">По созданию (сначала новые)</option>
+                            <option value="created_asc">По созданию (сначала старые)</option>
+                        </select>
+                    </div>
+
                     <div class="field" title="Фильтр по имени файла (локально)">
                         <span style="opacity:.75;">🔎</span>
                         <input id="searchInput" type="text" placeholder="Поиск по имени файла…" />
@@ -1207,9 +1233,11 @@
 
         // Gallery state
         let allPhotos = [];
+        let photoMetaMap = new Map(); // filename -> { created, created_ns, size }
         let selectedPhotos = new Set();
         let cardMap = new Map(); // filename -> {card, checkbox, img}
         let activeFilter = "";
+        let activeSort = "name_asc";
 
         // Lazy loading observer
         let imgObserver = null;
@@ -1274,6 +1302,7 @@
 
         const downloadLocalBtn = el('downloadLocalBtn');
 
+        const sortSelect = el('sortSelect');
         const searchInput = el('searchInput');
         const selectAllBtn = el('selectAllBtn');
         const clearSelBtn = el('clearSelBtn');
@@ -1489,6 +1518,11 @@
                 deleteSelectedBtn.onclick = deleteSelected;
 
                 downloadLocalBtn.onclick = downloadSelectedLocal;
+
+                sortSelect.addEventListener('change', () => {
+                    activeSort = sortSelect.value || 'name_asc';
+                    if (allPhotos.length > 0) renderGallery();
+                });
 
                 searchInput.addEventListener('input', () => {
                     activeFilter = (searchInput.value || '').trim().toLowerCase();
@@ -2599,11 +2633,36 @@
             setButtonLoading(loadGalleryBtn, true, 'Загружаю…');
 
             try {
-                const resp = await fetch('/api/photos');
+                const resp = await fetch('/api/photos?meta=1');
                 if (!resp.ok) throw new Error('Failed to fetch photos');
 
-                const files = await resp.json();
-                allPhotos = Array.isArray(files) ? files : [];
+                const items = await resp.json();
+                photoMetaMap.clear();
+                allPhotos = [];
+
+                if (Array.isArray(items)) {
+                    items.forEach((entry) => {
+                        if (typeof entry === 'string') {
+                            allPhotos.push(entry);
+                            photoMetaMap.set(entry, { created: 0, createdNs: 0n, size: 0 });
+                        } else if (entry && typeof entry.name === 'string') {
+                            allPhotos.push(entry.name);
+                            const cSec = Number(entry.created) || 0;
+                            let cNs = 0n;
+                            try {
+                                cNs = entry.created_ns != null ? BigInt(String(entry.created_ns)) : BigInt(Math.round(cSec * 1e6)) * 1000n;
+                            } catch (_) {
+                                cNs = BigInt(Math.round(cSec * 1e6)) * 1000n;
+                            }
+                            photoMetaMap.set(entry.name, {
+                                created: cSec,
+                                createdNs: cNs,
+                                size: Number(entry.size) || 0,
+                            });
+                        }
+                    });
+                }
+
                 photoCount.textContent = String(allPhotos.length);
 
                 closeGalleryBtn.style.display = 'inline-flex';
@@ -2631,6 +2690,7 @@
 
             el('gallery').innerHTML = '';
             allPhotos = [];
+            photoMetaMap.clear();
             selectedPhotos.clear();
             cardMap.clear();
 
@@ -2647,9 +2707,44 @@
             log('Галерея закрыта и выгружена из памяти.', 'info', true);
         }
 
+        function comparePhotoNames(a, b) {
+            return a.localeCompare(b, undefined, { numeric: false, sensitivity: 'variant' }) || (a < b ? -1 : a > b ? 1 : 0);
+        }
+
         function getFilteredPhotos() {
-            if (!activeFilter) return allPhotos;
-            return allPhotos.filter(fn => String(fn).toLowerCase().includes(activeFilter));
+            const filtered = activeFilter
+                ? allPhotos.filter(fn => String(fn).toLowerCase().includes(activeFilter))
+                : allPhotos.slice();
+
+            filtered.sort((a, b) => {
+                if (activeSort === 'name_desc') {
+                    return comparePhotoNames(b, a);
+                }
+                if (activeSort === 'created_desc' || activeSort === 'created_asc') {
+                    const ma = photoMetaMap.get(a);
+                    const mb = photoMetaMap.get(b);
+                    const ta = ma ? ma.createdNs : 0n;
+                    const tb = mb ? mb.createdNs : 0n;
+                    if (ta !== tb) {
+                        if (activeSort === 'created_desc') return tb > ta ? 1 : -1;
+                        return ta > tb ? 1 : -1;
+                    }
+                    return comparePhotoNames(a, b);
+                }
+                // По умолчанию: name_asc (по алфавиту, как раньше)
+                return comparePhotoNames(a, b);
+            });
+
+            return filtered;
+        }
+
+        function formatPhotoTooltip(filename) {
+            const m = photoMetaMap.get(filename);
+            if (!m || !m.created) return filename;
+            const dt = new Date(m.created * 1000);
+            const dateStr = dt.toLocaleString('ru-RU');
+            const kb = m.size ? ` · ${(m.size / 1024).toFixed(0)} КБ` : '';
+            return `${filename}\nСоздан на сервере: ${dateStr}${kb}`;
         }
 
         function renderGallery() {
@@ -2675,10 +2770,12 @@
 
                 // Lazy: сначала placeholder, настоящий src в data-src
                 const img = document.createElement('img');
+                const tip = formatPhotoTooltip(filename);
                 img.src = PLACEHOLDER_SVG;
-                img.dataset.src = '/assets/uploads/' + filename;
+                img.dataset.src = '/assets/uploads/' + encodeURIComponent(filename);
                 img.classList.add('is-placeholder');
                 img.alt = filename;
+                img.title = tip;
                 img.onclick = () => toggleSelection(filename);
 
                 observer.observe(img);
@@ -2689,6 +2786,7 @@
                 const name = document.createElement('div');
                 name.className = 'filename';
                 name.textContent = filename;
+                name.title = tip;
 
                 const checkbox = document.createElement('input');
                 checkbox.type = 'checkbox';

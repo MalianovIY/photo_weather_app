@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 import os
+import sys
 import json
 import shutil
+import urllib.parse
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 import cgi
 import ssl
@@ -29,32 +31,55 @@ os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
-        # 1. API: List photos
-        if self.path == "/api/photos":
+        parsed = urllib.parse.urlsplit(self.path)
+        req_path = parsed.path
+        query = urllib.parse.parse_qs(parsed.query)
+
+        # 1. API: List photos (plain list by default, or rich metadata with ?meta=1)
+        if req_path == "/api/photos":
             self.send_response(200)
-            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Type", "application/json; charset=utf-8")
             self.end_headers()
-            
-            files = []
+
+            with_meta = query.get("meta", ["0"])[0] == "1"
+            entries = []
             try:
-                # List all files in UPLOAD_DIR
                 for f in os.listdir(UPLOAD_DIR):
                     if not f.startswith(".") and f.lower().endswith(tuple(SUPPORTED_TYPES.keys())):
-                        files.append(f)
-                files.sort()
+                        fp = os.path.join(UPLOAD_DIR, f)
+                        try:
+                            st = os.stat(fp)
+                            if sys.platform == "darwin" and hasattr(st, "st_birthtime"):
+                                created_ns = int(st.st_birthtime * 1_000_000_000)
+                            else:
+                                created_ns = int(getattr(st, "st_mtime_ns", int(st.st_mtime * 1_000_000_000)))
+                            size = int(st.st_size)
+                        except OSError:
+                            created_ns = 0
+                            size = 0
+                        entries.append(
+                            {
+                                "name": f,
+                                "created": round(created_ns / 1_000_000_000.0, 6),
+                                "created_ns": str(created_ns),
+                                "size": size,
+                            }
+                        )
+                entries.sort(key=lambda item: item["name"])
             except Exception as e:
                 print(f"Error listing files: {e}")
-            
-            self.wfile.write(json.dumps(files).encode("utf-8"))
+
+            payload = entries if with_meta else [item["name"] for item in entries]
+            self.wfile.write(json.dumps(payload).encode("utf-8"))
             return
 
         # 2. Serve uploaded files correctly
         # Url path: /assets/uploads/filename.jpg
         # File path: UPLOAD_DIR/filename.jpg
-        if self.path.startswith("/assets/uploads/"):
-            filename = self.path.replace("/assets/uploads/", "")
+        if req_path.startswith("/assets/uploads/"):
+            raw_name = urllib.parse.unquote(req_path[len("/assets/uploads/"):])
             # Prevent directory traversal
-            filename = os.path.basename(filename)
+            filename = os.path.basename(raw_name)
             file_path = os.path.join(UPLOAD_DIR, filename)
 
             if os.path.exists(file_path) and os.path.isfile(file_path):
