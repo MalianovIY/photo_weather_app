@@ -6,6 +6,7 @@ use egui::ViewportBuilder;
 use gtk::gdk::Display;
 use gtk::prelude::MonitorExt;
 use image::{imageops::FilterType, GenericImageView};
+use serde::Deserialize;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::Path;
@@ -23,6 +24,40 @@ const PHOTO_UPDATE: u32 = 10; // in seconds
 const WEATHER_UPDATE: u32 = 30; // in minutes
 const PHOTO_SCAN_INTERVAL: f64 = 600.0; // 10 minutes scan
 const DEFAULT_CURSOR_HIDE_SECS: f64 = 3.0; // hide idle mouse cursor after 3s
+const HOME_STATUS_CHECK_INTERVAL_SECS: u64 = 5; // check local cache/xiaomi_status.json mtime
+
+#[derive(Debug, Clone, Default, Deserialize)]
+struct XiaomiStatusSnapshot {
+    #[serde(default)]
+    updated_at: Option<u64>,
+    #[serde(default)]
+    summary: Option<HomeClimateSummary>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+struct HomeClimateSummary {
+    room_temp_c: Option<f64>,
+    room_humidity_pct: Option<i64>,
+    humidifier_humidity_pct: Option<i64>,
+    humidifier_on: Option<bool>,
+    #[serde(default)]
+    water_shortage: bool,
+    purifier_on: Option<bool>,
+    pm25: Option<i64>,
+    pm10: Option<i64>,
+    filter_pct: Option<i64>,
+}
+
+impl HomeClimateSummary {
+    fn has_any_metric(&self) -> bool {
+        self.room_temp_c.is_some()
+            || self.room_humidity_pct.is_some()
+            || self.pm25.is_some()
+            || self.pm10.is_some()
+            || self.humidifier_on.is_some()
+            || self.purifier_on.is_some()
+    }
+}
 
 
 fn get_screen_size() -> [f64; 2] {
@@ -82,10 +117,12 @@ struct PhotoApp {
     
     window_size: [u32; 2],
     weather_data: Option<CurrentWeather>,
+    home_climate: Option<HomeClimateSummary>,
     
     // Config
     uploads_path: String,
     wind_dirs_path: String,
+    xiaomi_status_path: String,
     weather_box: String,
     weather_target: (f64, f64),
     cursor_hide_delay: Duration,
@@ -93,6 +130,9 @@ struct PhotoApp {
     // State
     last_photo_scan: f64,
     last_advance_ts: Option<i64>,
+    last_weather_fetch_ts: Option<i64>,
+    last_home_status_check: Option<Instant>,
+    last_home_status_mtime: Option<SystemTime>,
     rng_state: u64,
     last_pointer_pos: Option<egui::Pos2>,
     last_pointer_activity: Instant,
@@ -124,11 +164,16 @@ impl eframe::App for PhotoApp {
         }
 
         // Update weather every WEATHER_UPDATE minutes OR if not yet loaded
-        if (local_time.minute() % WEATHER_UPDATE == 0 && local_time.second() == 0)
+        if ((local_time.minute() % WEATHER_UPDATE == 0 && local_time.second() == 0)
+            && self.last_weather_fetch_ts != Some(now_ts))
             || self.weather_data.is_none()
         {
+            self.last_weather_fetch_ts = Some(now_ts);
             self.fetch_weather_data();
         }
+
+        // Refresh indoor Xiaomi climate from local background cache file (non-blocking)
+        self.refresh_home_climate_if_needed();
 
         // Scan for new photos every 10 minutes
         let timestamp = local_time.timestamp() as f64;
@@ -288,6 +333,8 @@ impl PhotoApp {
         // Default python path assuming running from build dir and venv is set up
         let uploads_path = std::env::var("APP_UPLOADS_DIR").unwrap_or_else(|_| "assets/uploads".to_string());
         let wind_dirs_path = std::env::var("APP_WIND_DIRS_DIR").unwrap_or_else(|_| "assets/wind_dirs".to_string());
+        let xiaomi_status_path = std::env::var("APP_XIAOMI_STATUS_FILE")
+            .unwrap_or_else(|_| "cache/xiaomi_status.json".to_string());
         
         let weather_box = std::env::var("APP_WEATHER_MAP_BOX").unwrap_or_else(|_| "76.88,43.21,76.96,43.24".to_string());
         let weather_target_str = std::env::var("APP_WEATHER_TARGET_PLACE").unwrap_or_else(|_| "43.2389,76.8897".to_string());
@@ -313,13 +360,18 @@ impl PhotoApp {
             loaded_photo_path: None,
             window_size: [0, 0],
             weather_data: None,
+            home_climate: None,
             uploads_path,
             wind_dirs_path,
+            xiaomi_status_path,
             weather_box,
             weather_target,
             cursor_hide_delay: Duration::from_secs_f64(cursor_hide_secs),
             last_photo_scan: 0.0,
             last_advance_ts: None,
+            last_weather_fetch_ts: None,
+            last_home_status_check: None,
+            last_home_status_mtime: None,
             rng_state: seed_rng_state(),
             last_pointer_pos: None,
             last_pointer_activity: Instant::now(),
@@ -331,25 +383,22 @@ impl PhotoApp {
          let current_time = local_time.format("%H:%M:%S").to_string();
             ui.scope_builder(
                 egui::UiBuilder::new().max_rect(egui::Rect::from_min_max(
-                    egui::pos2(screen_rect.right() - 650.0, screen_rect.top() + 50.0),
-                    egui::pos2(screen_rect.right() - 110.0, screen_rect.top() + 150.0),
+                    egui::pos2(screen_rect.right() - 670.0, screen_rect.top() + 50.0),
+                    egui::pos2(screen_rect.right() - 90.0, screen_rect.bottom() - 40.0),
                 )),
                 |ui| {
+                    let bg_color = egui::Color32::from_rgba_premultiplied(0, 0, 0, 128);
+                    let text_color = egui::Color32::WHITE;
+                    let warn_color = egui::Color32::from_rgb(255, 196, 86);
+
                     ui.label(
                         egui::RichText::new(format!("{}\n", current_time))
                             .size(48.0)
                             .strong()
-                            .color(egui::Color32::WHITE)
-                            .background_color(egui::Color32::from_rgba_premultiplied(0, 0, 0, 128)),
+                            .color(text_color)
+                            .background_color(bg_color),
                     );
                     if let Some(weather) = &self.weather_data {
-                         // Weather formatting helper closure or block could go here, 
-                         // but keeping it inline for minimal diff if possible, 
-                         // though formatted clearly.
-                         
-                         let bg_color = egui::Color32::from_rgba_premultiplied(0, 0, 0, 128);
-                         let text_color = egui::Color32::WHITE;
-
                         ui.label(
                             egui::RichText::new(format!(
                                 "{}, {}°C",
@@ -401,8 +450,51 @@ impl PhotoApp {
                     } else {
                         ui.label("Fetching weather data...");
                     }
+
+                    if let Some(home) = &self.home_climate {
+                        if home.has_any_metric() {
+                            ui.add_space(10.0);
+                            for (line, is_warn) in format_home_climate_lines(home) {
+                                ui.label(
+                                    egui::RichText::new(line)
+                                        .size(28.0)
+                                        .strong()
+                                        .color(if is_warn { warn_color } else { text_color })
+                                        .background_color(bg_color),
+                                );
+                            }
+                        }
+                    }
                 },
             );
+    }
+
+    fn refresh_home_climate_if_needed(&mut self) {
+        let should_check = match self.last_home_status_check {
+            Some(prev) => prev.elapsed() >= Duration::from_secs(HOME_STATUS_CHECK_INTERVAL_SECS),
+            None => true,
+        };
+        if !should_check {
+            return;
+        }
+        self.last_home_status_check = Some(Instant::now());
+
+        let meta = match fs::metadata(&self.xiaomi_status_path) {
+            Ok(m) => m,
+            Err(_) => return,
+        };
+        let mtime = meta.modified().ok();
+        if mtime.is_some() && mtime == self.last_home_status_mtime {
+            return;
+        }
+
+        if let Ok(raw) = fs::read_to_string(&self.xiaomi_status_path) {
+            if let Ok(parsed) = serde_json::from_str::<XiaomiStatusSnapshot>(&raw) {
+                let _ = parsed.updated_at;
+                self.home_climate = parsed.summary;
+                self.last_home_status_mtime = mtime;
+            }
+        }
     }
 
     fn fetch_weather_data(&mut self) {
@@ -522,6 +614,66 @@ impl PhotoApp {
     }
 }
 
+fn format_home_climate_lines(home: &HomeClimateSummary) -> Vec<(String, bool)> {
+    let mut lines = Vec::new();
+
+    // Line 1: Indoor temperature & humidity
+    let mut climate_parts = Vec::new();
+    if let Some(temp) = home.room_temp_c {
+        climate_parts.push(format!("{:.1}°C", temp));
+    }
+    if let Some(hum) = home.room_humidity_pct {
+        climate_parts.push(format!("Hum: {}%", hum));
+    }
+    if !climate_parts.is_empty() {
+        lines.push((format!("Home: {}", climate_parts.join(", ")), false));
+    }
+
+    // Line 2: Indoor air quality (PM2.5 / PM10)
+    let mut air_parts = Vec::new();
+    if let Some(pm25) = home.pm25 {
+        air_parts.push(format!("PM2.5: {}µg/m³", pm25));
+    }
+    if let Some(pm10) = home.pm10 {
+        air_parts.push(format!("PM10: {}µg/m³", pm10));
+    }
+    if !air_parts.is_empty() {
+        let high_pm = home.pm25.unwrap_or(0) > 35 || home.pm10.unwrap_or(0) > 75;
+        lines.push((format!("Home {}", air_parts.join(", ")), high_pm));
+    }
+
+    // Line 3: Humidifier / filter alerts & status
+    let mut status_parts = Vec::new();
+    let mut warn = false;
+    if home.water_shortage {
+        status_parts.push("! Humidifier: No water".to_string());
+        warn = true;
+    } else if let Some(h_on) = home.humidifier_on {
+        if h_on {
+            if let Some(hh) = home.humidifier_humidity_pct {
+                status_parts.push(format!("Humidifier: On ({}%)", hh));
+            } else {
+                status_parts.push("Humidifier: On".to_string());
+            }
+        } else {
+            status_parts.push("Humidifier: Off".to_string());
+        }
+    }
+
+    if let Some(filter_pct) = home.filter_pct {
+        if filter_pct <= 15 {
+            warn = true;
+        }
+        status_parts.push(format!("Filter: {}%", filter_pct));
+    }
+
+    if !status_parts.is_empty() {
+        lines.push((status_parts.join(" | "), warn));
+    }
+
+    lines
+}
+
 fn seed_rng_state() -> u64 {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -583,6 +735,36 @@ mod tests {
             shuffle_photos(&mut items, &mut rng, Some(&last));
             assert_ne!(items[0], last, "First photo of new cycle must not repeat last shown");
         }
+    }
+
+    #[test]
+    fn formats_home_climate_lines_with_alerts() {
+        let raw = r#"{
+            "updated_at": 1797594342,
+            "summary": {
+                "room_temp_c": 21.4,
+                "room_humidity_pct": 26,
+                "humidifier_humidity_pct": 68,
+                "humidifier_on": false,
+                "water_shortage": false,
+                "purifier_on": true,
+                "pm25": 10,
+                "pm10": 1,
+                "filter_pct": 7
+            }
+        }"#;
+        let parsed: XiaomiStatusSnapshot = serde_json::from_str(raw).unwrap();
+        let summary = parsed.summary.unwrap();
+        let lines = format_home_climate_lines(&summary);
+        assert_eq!(lines.len(), 3);
+        assert_eq!(lines[0], ("Home: 21.4°C, Hum: 26%".to_string(), false));
+        assert_eq!(lines[1], ("Home PM2.5: 10µg/m³, PM10: 1µg/m³".to_string(), false));
+        assert_eq!(lines[2], ("Humidifier: Off | Filter: 7%".to_string(), true));
+
+        let mut dry = summary.clone();
+        dry.water_shortage = true;
+        let dry_lines = format_home_climate_lines(&dry);
+        assert_eq!(dry_lines[2], ("! Humidifier: No water | Filter: 7%".to_string(), true));
     }
 }
 

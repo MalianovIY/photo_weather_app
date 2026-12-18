@@ -22,6 +22,8 @@ rust/target/
 # Secrets & Configuration
 secrets/
 secrets.template/
+xiaomi_devices.json
+*xiaomi_devices*.json
 .env
 *.env
 *.pem

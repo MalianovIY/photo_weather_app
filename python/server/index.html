@@ -1032,6 +1032,233 @@
                 grid-template-columns: 1fr;
             }
         }
+
+        /* ====== SMART HOME PANEL ====== */
+        .sh-header-actions {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .sh-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(295px, 1fr));
+            gap: var(--gap);
+            margin-top: 12px;
+        }
+
+        .sh-card {
+            border: 1px solid var(--stroke);
+            background: rgba(255, 255, 255, .055);
+            border-radius: 16px;
+            padding: 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 11px;
+            box-shadow: 0 8px 22px rgba(0, 0, 0, .16);
+            transition: border-color .16s ease, opacity .16s ease;
+        }
+
+        .sh-card:hover {
+            border-color: rgba(110, 168, 254, .38);
+        }
+
+        .sh-card.is-busy {
+            opacity: .68;
+            pointer-events: none;
+        }
+
+        .sh-card-head {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        .sh-card-title {
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+            min-width: 0;
+        }
+
+        .sh-card-title strong {
+            font-size: 14.5px;
+            line-height: 1.25;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .sh-card-sub {
+            font-size: 11.5px;
+            color: var(--muted);
+            font-family: var(--mono);
+        }
+
+        .sh-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 9px;
+            border-radius: 999px;
+            font-size: 11.5px;
+            font-weight: 700;
+            border: 1px solid var(--stroke);
+            background: rgba(255, 255, 255, .06);
+            white-space: nowrap;
+        }
+
+        .sh-pill.on {
+            border-color: rgba(38, 208, 124, .55);
+            background: rgba(38, 208, 124, .16);
+            color: #6df0af;
+        }
+
+        .sh-pill.warn {
+            border-color: rgba(255, 204, 102, .60);
+            background: rgba(255, 204, 102, .16);
+            color: var(--warn);
+        }
+
+        .sh-pill.offline {
+            border-color: rgba(255, 93, 93, .55);
+            background: rgba(255, 93, 93, .16);
+            color: #ff9494;
+        }
+
+        @media (prefers-color-scheme: light) {
+            .sh-pill.on { color: #0f7a46; }
+            .sh-pill.warn { color: #9a6400; }
+            .sh-pill.offline { color: #b52424; }
+        }
+
+        .sh-alert {
+            padding: 8px 10px;
+            border-radius: 11px;
+            border: 1px solid rgba(255, 204, 102, .55);
+            background: rgba(255, 204, 102, .13);
+            font-size: 12.5px;
+            font-weight: 600;
+            color: var(--warn);
+        }
+
+        @media (prefers-color-scheme: light) {
+            .sh-alert { color: #8c5800; }
+        }
+
+        .sh-metrics {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 8px;
+        }
+
+        .sh-metric {
+            padding: 8px 10px;
+            border-radius: 12px;
+            border: 1px solid var(--stroke);
+            background: rgba(0, 0, 0, .14);
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+
+        @media (prefers-color-scheme: light) {
+            .sh-metric { background: rgba(0, 0, 0, .03); }
+        }
+
+        .sh-metric-label {
+            font-size: 11px;
+            color: var(--muted);
+        }
+
+        .sh-metric-val {
+            font-size: 15px;
+            font-weight: 700;
+            letter-spacing: -0.01em;
+        }
+
+        .sh-metric-val.warn {
+            color: var(--warn);
+        }
+
+        .sh-meta-line {
+            font-size: 11.5px;
+            color: var(--muted);
+            line-height: 1.4;
+        }
+
+        .sh-controls {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            margin-top: auto;
+            padding-top: 4px;
+            border-top: 1px dashed var(--stroke);
+        }
+
+        .sh-btn-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            align-items: center;
+        }
+
+        .sh-btn {
+            min-height: 32px;
+            padding: 6px 10px;
+            border-radius: 10px;
+            font-size: 12.5px;
+            font-weight: 650;
+            box-shadow: none;
+        }
+
+        .sh-btn.active {
+            border-color: rgba(110, 168, 254, .85);
+            background: linear-gradient(180deg, rgba(110, 168, 254, .34), rgba(110, 168, 254, .14));
+        }
+
+        .sh-btn.power-on {
+            border-color: rgba(38, 208, 124, .70);
+            background: linear-gradient(180deg, rgba(38, 208, 124, .28), rgba(38, 208, 124, .10));
+        }
+
+        .sh-slider-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 12px;
+            color: var(--muted);
+        }
+
+        .sh-slider-row span.lbl {
+            min-width: 78px;
+        }
+
+        .sh-slider-row input[type="range"] {
+            flex: 1;
+            accent-color: var(--primary2);
+            cursor: pointer;
+        }
+
+        .sh-slider-row strong {
+            min-width: 48px;
+            text-align: right;
+            color: var(--text);
+            font-family: var(--mono);
+            font-size: 12px;
+        }
+
+        .sh-color-input {
+            width: 34px;
+            height: 30px;
+            padding: 2px;
+            border-radius: 8px;
+            border: 1px solid var(--stroke);
+            background: transparent;
+            cursor: pointer;
+        }
     </style>
 </head>
 
@@ -1056,6 +1283,10 @@
                 <div class="chip" title="Счётчики">
                     <span class="dot"></span>
                     <span>Выбрано: <strong id="pickedCount">0</strong></span>
+                </div>
+                <div class="chip" id="homeHeaderChip" style="cursor:pointer;" title="Перейти к панели Умный дом">
+                    <span id="homeHeaderDot" class="dot"></span>
+                    <span>Дом: <strong id="homeHeaderSummary">—</strong></span>
                 </div>
             </div>
         </header>
@@ -1091,6 +1322,23 @@
                 </div>
                 <p class="hint" style="margin-bottom:10px;">Нажмите на превью или кнопку «✂️ Кадр», чтобы выбрать область экрана 16:9 (1920×1080). Остальные фото обрежутся по умолчанию автоматически.</p>
                 <div id="stagingGrid"></div>
+            </div>
+        </section>
+
+        <section class="panel" id="smartHomePanel">
+            <h2>
+                <span>Умный дом (Xiaomi LAN)</span>
+                <div class="sh-header-actions">
+                    <span class="badge">
+                        <span id="shDot" class="dot"></span>
+                        Онлайн: <strong id="shOnlineCount">0/0</strong> · Обновлено: <strong id="shUpdatedTime">—</strong>
+                    </span>
+                    <button id="shRefreshBtn" class="btn-ghost btn-sm" type="button" title="Опросить все устройства прямо сейчас">🔄 Обновить</button>
+                </div>
+            </h2>
+            <p class="hint" style="margin-bottom:6px;">Прямой локальный опрос по Wi‑Fi (UDP 54321) каждые 3 минуты в фоне без облака. Управление применяется сразу.</p>
+            <div id="smartHomeGrid" class="sh-grid">
+                <div class="hint">Загрузка состояния устройств…</div>
             </div>
         </section>
 
@@ -1478,6 +1726,7 @@
             document.documentElement.style.setProperty('--screen-aspect', `${SCREEN_WIDTH} / ${SCREEN_HEIGHT}`);
             setAuthState(false);
             setSessionState('Сессия: нет');
+            initSmartHomePanel();
 
             const interval = setInterval(() => {
                 if (!window.google || !google.accounts || !google.accounts.oauth2) return;
@@ -2944,6 +3193,407 @@
 
             URL.revokeObjectURL(blobUrl);
             log(`Скачан: ${filename}`, 'success');
+        }
+
+        // ====== SMART HOME (XIAOMI LAN) ======
+        let shSnapshot = null;
+        let shSliderDragging = false;
+        const shBusyDids = new Set();
+
+        function escHtml(val) {
+            return String(val ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function initSmartHomePanel() {
+            const refreshBtn = el('shRefreshBtn');
+            const grid = el('smartHomeGrid');
+            const chip = el('homeHeaderChip');
+
+            if (chip) {
+                chip.onclick = () => {
+                    const panel = el('smartHomePanel');
+                    if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                };
+            }
+
+            if (refreshBtn) {
+                refreshBtn.onclick = () => refreshSmartHomeNow();
+            }
+
+            if (grid) {
+                grid.addEventListener('pointerdown', (e) => {
+                    if (e.target && e.target.matches('input[type="range"]')) {
+                        shSliderDragging = true;
+                    }
+                });
+                window.addEventListener('pointerup', () => {
+                    shSliderDragging = false;
+                });
+
+                grid.addEventListener('click', (e) => {
+                    const btn = e.target.closest('button[data-sh-action]');
+                    if (!btn) return;
+                    const did = btn.dataset.shDid;
+                    const action = btn.dataset.shAction;
+                    const rawVal = btn.dataset.shVal;
+                    const valType = btn.dataset.shType || 'str';
+                    let parsed = rawVal;
+                    if (valType === 'bool') parsed = rawVal === 'true';
+                    else if (valType === 'int') parsed = parseInt(rawVal, 10);
+                    else if (valType === 'none') parsed = null;
+                    sendSmartHomeAction(did, action, parsed);
+                });
+
+                grid.addEventListener('input', (e) => {
+                    const inp = e.target;
+                    if (!inp || !inp.matches('input[type="range"][data-sh-label]')) return;
+                    const lbl = el(inp.dataset.shLabel);
+                    if (lbl) {
+                        const unit = inp.dataset.shUnit || '';
+                        lbl.textContent = `${inp.value}${unit}`;
+                    }
+                });
+
+                grid.addEventListener('change', (e) => {
+                    const inp = e.target;
+                    if (!inp || !inp.dataset.shChangeAction) return;
+                    shSliderDragging = false;
+                    const did = inp.dataset.shDid;
+                    const action = inp.dataset.shChangeAction;
+                    const valType = inp.dataset.shType || 'int';
+                    const val = valType === 'int' ? parseInt(inp.value, 10) : inp.value;
+                    sendSmartHomeAction(did, action, val);
+                });
+            }
+
+            fetchSmartHomeCached();
+            setInterval(() => {
+                if (!shSliderDragging && shBusyDids.size === 0) {
+                    fetchSmartHomeCached();
+                }
+            }, 60000);
+        }
+
+        async function fetchSmartHomeCached() {
+            try {
+                const resp = await fetch('/api/smart_home', { cache: 'no-store' });
+                if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+                const data = await resp.json();
+                shSnapshot = data;
+                renderSmartHome(data);
+            } catch (err) {
+                log(`Умный дом: ошибка чтения статуса (${err.message || err})`, 'warn');
+            }
+        }
+
+        async function refreshSmartHomeNow() {
+            const btn = el('shRefreshBtn');
+            setButtonLoading(btn, true, 'Опрос…');
+            try {
+                const resp = await fetch('/api/smart_home/refresh', { method: 'POST' });
+                const data = await resp.json();
+                if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+                shSnapshot = data;
+                renderSmartHome(data);
+                toast('success', 'Данные умного дома обновлены');
+            } catch (err) {
+                toast('error', `Ошибка опроса: ${err.message || err}`);
+                log(`Умный дом: ошибка принудительного опроса: ${err}`, 'error');
+            } finally {
+                setButtonLoading(btn, false);
+            }
+        }
+
+        async function sendSmartHomeAction(did, action, value) {
+            if (!did || !action || shBusyDids.has(did)) return;
+            shBusyDids.add(did);
+            if (shSnapshot) renderSmartHome(shSnapshot);
+
+            try {
+                const resp = await fetch('/api/smart_home/action', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ did, action, value }),
+                });
+                const data = await resp.json();
+                if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+                shSnapshot = data;
+                toast('success', 'Команда выполнена');
+            } catch (err) {
+                toast('error', `Команда не выполнена: ${err.message || err}`);
+                log(`Умный дом [${did}] ${action}: ${err}`, 'error');
+            } finally {
+                shBusyDids.delete(did);
+                if (shSnapshot) renderSmartHome(shSnapshot);
+            }
+        }
+
+        function formatUpdatedTime(unixSec) {
+            if (!unixSec) return '—';
+            const d = new Date(unixSec * 1000);
+            return d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        }
+
+        function renderSmartHome(snap) {
+            const grid = el('smartHomeGrid');
+            if (!grid) return;
+
+            const devices = Array.isArray(snap?.devices) ? snap.devices : [];
+            const onlineCnt = devices.filter(d => d.online).length;
+            const totalCnt = devices.length;
+
+            const shDot = el('shDot');
+            const shOnlineCount = el('shOnlineCount');
+            const shUpdatedTime = el('shUpdatedTime');
+            if (shOnlineCount) shOnlineCount.textContent = `${onlineCnt}/${totalCnt}`;
+            if (shUpdatedTime) shUpdatedTime.textContent = formatUpdatedTime(snap?.updated_at);
+            if (shDot) {
+                shDot.className = 'dot ' + (totalCnt === 0 ? '' : (onlineCnt === totalCnt ? 'ok' : (onlineCnt > 0 ? 'warn' : 'err')));
+            }
+
+            // Header summary chip
+            const sum = snap?.summary || {};
+            const chipDot = el('homeHeaderDot');
+            const chipSum = el('homeHeaderSummary');
+            if (chipSum) {
+                const parts = [];
+                if (sum.room_temp_c != null) parts.push(`${Number(sum.room_temp_c).toFixed(1)}°C`);
+                if (sum.room_humidity_pct != null) parts.push(`${sum.room_humidity_pct}%`);
+                if (sum.pm25 != null) parts.push(`PM2.5 ${sum.pm25}`);
+                chipSum.textContent = parts.length ? parts.join(' · ') : `${onlineCnt}/${totalCnt}`;
+            }
+            if (chipDot) {
+                const hasWarn = Boolean(sum.water_shortage) || (sum.filter_pct != null && sum.filter_pct <= 15);
+                chipDot.className = 'dot ' + (onlineCnt === 0 ? 'err' : (hasWarn ? 'warn' : 'ok'));
+            }
+
+            if (devices.length === 0) {
+                grid.innerHTML = `<div class="hint">${snap?.configured ? 'Ожидание первого опроса устройств…' : 'Конфигурация xiaomi_devices.json не найдена.'}</div>`;
+                return;
+            }
+
+            // Stable display order: Purifier -> Humidifier -> Vacuum -> Lights
+            const orderWeight = (m) => {
+                if (m === 'zhimi.airp.vb4') return 1;
+                if (m === 'deerma.humidifier.jsq2w') return 2;
+                if (m === 'roborock.vacuum.s5') return 3;
+                if (m === 'yeelink.light.bslamp2') return 4;
+                if (m === 'yeelink.light.color5') return 5;
+                return 9;
+            };
+            const ordered = [...devices].sort((a, b) => orderWeight(a.model) - orderWeight(b.model));
+
+            grid.innerHTML = ordered.map(dev => renderDeviceCard(dev)).join('');
+        }
+
+        function renderDeviceCard(dev) {
+            const did = escHtml(dev.did);
+            const busyClass = shBusyDids.has(String(dev.did)) ? ' is-busy' : '';
+            const m = dev.metrics || {};
+            const kind = m.kind || '';
+
+            const iconMap = {
+                purifier: '🌬️',
+                humidifier: '💧',
+                vacuum: '🤖',
+                light: '💡',
+            };
+            const icon = iconMap[kind] || '📱';
+
+            let pillClass = 'sh-pill';
+            let pillText = 'Выкл';
+            if (!dev.online) {
+                pillClass = 'sh-pill offline';
+                pillText = 'Офлайн';
+            } else if (kind === 'vacuum') {
+                const active = [5, 6, 11, 16, 17, 18].includes(Number(m.state_code));
+                pillClass = active ? 'sh-pill on' : 'sh-pill';
+                pillText = escHtml(m.state_ru || 'Ожидание');
+            } else if (kind === 'humidifier' && m.water_shortage) {
+                pillClass = 'sh-pill warn';
+                pillText = '⚠️ Нет воды';
+            } else if (m.power) {
+                pillClass = 'sh-pill on';
+                pillText = 'Включено';
+            }
+
+            let bodyHtml = '';
+            if (!dev.online) {
+                bodyHtml = `<div class="sh-meta-line">Нет ответа по LAN (${escHtml(dev.ip)}). ${dev.error ? escHtml(dev.error) : ''}</div>`;
+            } else if (kind === 'purifier') {
+                const filterWarn = m.filter_pct != null && Number(m.filter_pct) <= 15;
+                bodyHtml = `
+                    <div class="sh-metrics">
+                        <div class="sh-metric">
+                            <span class="sh-metric-label">Температура / Влажн.</span>
+                            <span class="sh-metric-val">${m.temperature_c != null ? Number(m.temperature_c).toFixed(1) + ' °C' : '—'} · ${m.humidity_pct != null ? m.humidity_pct + '%' : '—'}</span>
+                        </div>
+                        <div class="sh-metric">
+                            <span class="sh-metric-label">Воздух PM2.5 / PM10</span>
+                            <span class="sh-metric-val${(m.pm25 > 35) ? ' warn' : ''}">${m.pm25 ?? '—'} / ${m.pm10 ?? '—'} <small style="font-weight:500;color:var(--muted)">мкг/м³</small></span>
+                        </div>
+                        <div class="sh-metric">
+                            <span class="sh-metric-label">Режим / Обороты</span>
+                            <span class="sh-metric-val">${escHtml(m.mode_label || '—')} <small style="font-weight:500;color:var(--muted)">${m.rpm ? '· ' + m.rpm + ' rpm' : ''}</small></span>
+                        </div>
+                        <div class="sh-metric">
+                            <span class="sh-metric-label">Ресурс фильтра</span>
+                            <span class="sh-metric-val${filterWarn ? ' warn' : ''}">${m.filter_pct ?? '—'}% <small style="font-weight:500;color:var(--muted)">(${m.filter_days_left ?? '—'} дн.)</small></span>
+                        </div>
+                    </div>
+                    <div class="sh-controls">
+                        <div class="sh-btn-row">
+                            <button type="button" class="sh-btn ${m.power ? 'power-on' : ''}" data-sh-did="${did}" data-sh-action="set_power" data-sh-val="${!m.power}" data-sh-type="bool">
+                                ⏻ ${m.power ? 'Выключить' : 'Включить'}
+                            </button>
+                            <button type="button" class="sh-btn ${m.mode_code === 0 ? 'active' : ''}" data-sh-did="${did}" data-sh-action="set_mode" data-sh-val="0" data-sh-type="int">Авто</button>
+                            <button type="button" class="sh-btn ${m.mode_code === 1 ? 'active' : ''}" data-sh-did="${did}" data-sh-action="set_mode" data-sh-val="1" data-sh-type="int">Ночной</button>
+                            <button type="button" class="sh-btn ${m.mode_code === 2 ? 'active' : ''}" data-sh-did="${did}" data-sh-action="set_mode" data-sh-val="2" data-sh-type="int">Ручной</button>
+                            <button type="button" class="sh-btn ${m.anion ? 'active' : ''}" data-sh-did="${did}" data-sh-action="set_anion" data-sh-val="${!m.anion}" data-sh-type="bool" title="Ионизация воздуха">
+                                ✨ ${m.anion ? 'Ион: Вкл' : 'Ион: Выкл'}
+                            </button>
+                        </div>
+                    </div>
+                `;
+            } else if (kind === 'humidifier') {
+                const alertHtml = m.water_shortage
+                    ? `<div class="sh-alert">⚠️ Нет воды в баке — долейте воду в увлажнитель</div>`
+                    : '';
+                bodyHtml = `
+                    ${alertHtml}
+                    <div class="sh-metrics">
+                        <div class="sh-metric">
+                            <span class="sh-metric-label">Влажность / Цель</span>
+                            <span class="sh-metric-val">${m.humidity_pct ?? '—'}% <small style="font-weight:500;color:var(--muted)">→ ${m.target_humidity_pct ?? '—'}%</small></span>
+                        </div>
+                        <div class="sh-metric">
+                            <span class="sh-metric-label">Температура у датчика</span>
+                            <span class="sh-metric-val">${m.temperature_c != null ? Number(m.temperature_c).toFixed(1) + ' °C' : '—'}</span>
+                        </div>
+                        <div class="sh-metric">
+                            <span class="sh-metric-label">Интенсивность</span>
+                            <span class="sh-metric-val">${escHtml(m.mode_label || '—')}</span>
+                        </div>
+                        <div class="sh-metric">
+                            <span class="sh-metric-label">Бак с водой</span>
+                            <span class="sh-metric-val${m.water_shortage ? ' warn' : ''}">${m.water_shortage ? 'Пусто' : 'В норме'}</span>
+                        </div>
+                    </div>
+                    <div class="sh-controls">
+                        <div class="sh-btn-row">
+                            <button type="button" class="sh-btn ${m.power ? 'power-on' : ''}" data-sh-did="${did}" data-sh-action="set_power" data-sh-val="${!m.power}" data-sh-type="bool">
+                                ⏻ ${m.power ? 'Выключить' : 'Включить'}
+                            </button>
+                            <button type="button" class="sh-btn ${m.fan_level === 1 ? 'active' : ''}" data-sh-did="${did}" data-sh-action="set_fan_level" data-sh-val="1" data-sh-type="int">Ур. 1</button>
+                            <button type="button" class="sh-btn ${m.fan_level === 2 ? 'active' : ''}" data-sh-did="${did}" data-sh-action="set_fan_level" data-sh-val="2" data-sh-type="int">Ур. 2</button>
+                            <button type="button" class="sh-btn ${m.fan_level === 3 ? 'active' : ''}" data-sh-did="${did}" data-sh-action="set_fan_level" data-sh-val="3" data-sh-type="int">Ур. 3</button>
+                            <button type="button" class="sh-btn ${m.fan_level === 4 ? 'active' : ''}" data-sh-did="${did}" data-sh-action="set_fan_level" data-sh-val="4" data-sh-type="int">Авто</button>
+                        </div>
+                        <div class="sh-btn-row">
+                            <span style="font-size:11.5px;color:var(--muted);">Цель влажности:</span>
+                            ${[40, 50, 60, 70].map(h => `
+                                <button type="button" class="sh-btn ${Number(m.target_humidity_pct) === h ? 'active' : ''}" data-sh-did="${did}" data-sh-action="set_target_humidity" data-sh-val="${h}" data-sh-type="int">${h}%</button>
+                            `).join('')}
+                        </div>
+                    </div>
+                `;
+            } else if (kind === 'vacuum') {
+                bodyHtml = `
+                    <div class="sh-metrics">
+                        <div class="sh-metric">
+                            <span class="sh-metric-label">Заряд батареи</span>
+                            <span class="sh-metric-val">${m.battery_pct ?? '—'}%</span>
+                        </div>
+                        <div class="sh-metric">
+                            <span class="sh-metric-label">Мощность</span>
+                            <span class="sh-metric-val">${escHtml(m.fan_label || '—')}</span>
+                        </div>
+                        <div class="sh-metric">
+                            <span class="sh-metric-label">Последняя уборка</span>
+                            <span class="sh-metric-val">${m.last_area_m2 ?? 0} м² · ${m.last_time_min ?? 0} мин</span>
+                        </div>
+                        <div class="sh-metric">
+                            <span class="sh-metric-label">Всего уборок</span>
+                            <span class="sh-metric-val">${m.total_cleans ?? '—'} <small style="font-weight:500;color:var(--muted)">(${m.total_area_m2 ?? '—'} м²)</small></span>
+                        </div>
+                    </div>
+                    <div class="sh-meta-line">
+                        Остаток ресурса: фильтр <strong>${m.filter_left_h ?? '—'} ч</strong> · осн. щётка <strong>${m.main_brush_left_h ?? '—'} ч</strong> · бок. <strong>${m.side_brush_left_h ?? '—'} ч</strong> · датчики <strong>${m.sensor_left_h ?? '—'} ч</strong>
+                    </div>
+                    <div class="sh-controls">
+                        <div class="sh-btn-row">
+                            <button type="button" class="sh-btn" data-sh-did="${did}" data-sh-action="vacuum_start" data-sh-val="" data-sh-type="none">▶ Старт</button>
+                            <button type="button" class="sh-btn" data-sh-did="${did}" data-sh-action="vacuum_pause" data-sh-val="" data-sh-type="none">⏸ Пауза</button>
+                            <button type="button" class="sh-btn" data-sh-did="${did}" data-sh-action="vacuum_home" data-sh-val="" data-sh-type="none">⚡ На базу</button>
+                            <button type="button" class="sh-btn" data-sh-did="${did}" data-sh-action="vacuum_find" data-sh-val="" data-sh-type="none" title="Подать звуковой сигнал">🔊 Найти</button>
+                        </div>
+                        <div class="sh-btn-row">
+                            ${[[101, 'Тихий'], [102, 'Баланс'], [103, 'Турбо'], [104, 'Макс']].map(([code, lbl]) => `
+                                <button type="button" class="sh-btn ${Number(m.fan_power) === code ? 'active' : ''}" data-sh-did="${did}" data-sh-action="set_fan_power" data-sh-val="${code}" data-sh-type="int">${lbl}</button>
+                            `).join('')}
+                        </div>
+                    </div>
+                `;
+            } else if (kind === 'light') {
+                const brId = `shBrLbl_${did}`;
+                const ctId = `shCtLbl_${did}`;
+                const brVal = Math.max(1, Math.min(100, Number(m.brightness_pct || 50)));
+                const ctVal = Math.max(1700, Math.min(6500, Number(m.ct_kelvin || 4000)));
+                const rgbHex = /^#[0-9a-fA-F]{6}$/.test(m.rgb_hex || '') ? m.rgb_hex : '#ffdca8';
+                bodyHtml = `
+                    <div class="sh-metrics">
+                        <div class="sh-metric">
+                            <span class="sh-metric-label">Яркость / Режим</span>
+                            <span class="sh-metric-val">${m.brightness_pct ?? 0}% <small style="font-weight:500;color:var(--muted)">· ${escHtml(m.color_mode_label || '')}</small></span>
+                        </div>
+                        <div class="sh-metric">
+                            <span class="sh-metric-label">Температура / Цвет</span>
+                            <span class="sh-metric-val">${ctVal} K <span style="display:inline-block;width:11px;height:11px;border-radius:99px;background:${escHtml(rgbHex)};border:1px solid var(--stroke);vertical-align:middle;margin-left:4px;"></span></span>
+                        </div>
+                    </div>
+                    <div class="sh-controls">
+                        <div class="sh-btn-row">
+                            <button type="button" class="sh-btn ${m.power ? 'power-on' : ''}" data-sh-did="${did}" data-sh-action="set_power" data-sh-val="${!m.power}" data-sh-type="bool">
+                                ⏻ ${m.power ? 'Выключить' : 'Включить'}
+                            </button>
+                            <button type="button" class="sh-btn" data-sh-did="${did}" data-sh-action="set_ct" data-sh-val="2700" data-sh-type="int">2700K</button>
+                            <button type="button" class="sh-btn" data-sh-did="${did}" data-sh-action="set_ct" data-sh-val="4000" data-sh-type="int">4000K</button>
+                            <button type="button" class="sh-btn" data-sh-did="${did}" data-sh-action="set_ct" data-sh-val="6000" data-sh-type="int">6000K</button>
+                            <input type="color" class="sh-color-input" value="${escHtml(rgbHex)}" title="Выбрать RGB цвет" data-sh-did="${did}" data-sh-change-action="set_rgb" data-sh-type="str" />
+                        </div>
+                        <div class="sh-slider-row">
+                            <span class="lbl">Яркость</span>
+                            <input type="range" min="1" max="100" step="1" value="${brVal}" data-sh-did="${did}" data-sh-change-action="set_bright" data-sh-type="int" data-sh-label="${brId}" data-sh-unit="%" />
+                            <strong id="${brId}">${brVal}%</strong>
+                        </div>
+                        <div class="sh-slider-row">
+                            <span class="lbl">Белый (K)</span>
+                            <input type="range" min="1700" max="6500" step="100" value="${ctVal}" data-sh-did="${did}" data-sh-change-action="set_ct" data-sh-type="int" data-sh-label="${ctId}" data-sh-unit="K" />
+                            <strong id="${ctId}">${ctVal}K</strong>
+                        </div>
+                    </div>
+                `;
+            } else {
+                bodyHtml = `<div class="sh-meta-line">Устройство онлайн (${escHtml(dev.model)})</div>`;
+            }
+
+            return `
+                <div class="sh-card${busyClass}">
+                    <div class="sh-card-head">
+                        <div class="sh-card-title">
+                            <strong title="${escHtml(dev.name)}">${icon} ${escHtml(dev.name)}</strong>
+                            <span class="sh-card-sub">${escHtml(dev.model)} · ${escHtml(dev.ip)}</span>
+                        </div>
+                        <span class="${pillClass}">${pillText}</span>
+                    </div>
+                    ${bodyHtml}
+                </div>
+            `;
         }
     </script>
 </body>

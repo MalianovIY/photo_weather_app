@@ -54,6 +54,8 @@ export APP_GOOGLE_PHOTO_SYNC_SCRIPT="$ROOT_DIR/$PYTHON_DIR/google_photo_sync.py"
 export APP_GOOGLE_CLIENT_SECRET_FILE="$ROOT_DIR/$SERVER_DIR/$APP_GOOGLE_CLIENT_SECRET_FILE"
 export APP_WIND_DIRS_DIR="$ROOT_DIR/assets/wind_dirs"
 export APP_UPLOADS_DIR="$ROOT_DIR/assets/uploads"
+export APP_XIAOMI_STATUS_FILE="$ROOT_DIR/cache/xiaomi_status.json"
+export APP_XIAOMI_POLL_INTERVAL="${APP_XIAOMI_POLL_INTERVAL:-180}"
 
 # Handle SSL Certificates path
 if [ ! -d "$APP_SSL_CERT_DIR" ] && [ ! -d "$SERVER_DIR/$APP_SSL_CERT_DIR" ]; then

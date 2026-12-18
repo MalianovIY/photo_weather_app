@@ -1,14 +1,21 @@
 #!/usr/bin/env python3
+from __future__ import annotations
+
 import os
 import sys
 import json
 import shutil
 import urllib.parse
-from http.server import HTTPServer, SimpleHTTPRequestHandler
+from pathlib import Path
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 import cgi
 import ssl
 
+from xiaomi_home import SmartHomeManager
+
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
+APP_ROOT = Path(__file__).resolve().parent.parent.parent
+SMART_HOME = SmartHomeManager(app_root=APP_ROOT)
 
 # Get config from env
 HOST = os.environ.get("APP_HOST", "0.0.0.0")
@@ -73,6 +80,18 @@ class Handler(SimpleHTTPRequestHandler):
             self.wfile.write(json.dumps(payload).encode("utf-8"))
             return
 
+        # 1b. API: Smart Home cached status (updated every 3 minutes in background)
+        if req_path == "/api/smart_home":
+            snap = SMART_HOME.get_snapshot()
+            body = json.dumps(snap, ensure_ascii=False).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
         # 2. Serve uploaded files correctly
         # Url path: /assets/uploads/filename.jpg
         # File path: UPLOAD_DIR/filename.jpg
@@ -96,12 +115,53 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_error(404, "File not found")
                 return
 
+        # Prevent accidental exposure of backend scripts or config files
+        if req_path.endswith((".py", ".json", ".env", ".pem", ".key")):
+            self.send_error(403, "Forbidden")
+            return
+
         # 3. Default behavior for other files (index.html, etc.)
         super().do_GET()
 
+    def _send_json(self, status: int, obj: object) -> None:
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_POST(self):
+        parsed = urllib.parse.urlsplit(self.path)
+        req_path = parsed.path
+
+        # API: Force immediate refresh of Smart Home telemetry
+        if req_path == "/api/smart_home/refresh":
+            try:
+                snap = SMART_HOME.poll_all()
+                self._send_json(200, snap)
+            except Exception as exc:
+                self._send_json(500, {"error": str(exc)})
+            return
+
+        # API: Execute control action on a Xiaomi device
+        if req_path == "/api/smart_home/action":
+            content_length = int(self.headers.get("Content-Length", 0))
+            post_data = self.rfile.read(content_length)
+            try:
+                data = json.loads(post_data.decode("utf-8"))
+                did = str(data.get("did", "")).strip()
+                action = str(data.get("action", "")).strip()
+                value = data.get("value")
+                snap = SMART_HOME.execute_action(did=did, action=action, value=value)
+                self._send_json(200, snap)
+            except Exception as exc:
+                self._send_json(400, {"error": str(exc)})
+            return
+
         # API: Delete photos
-        if self.path == "/api/delete_photos":
+        if req_path == "/api/delete_photos":
             content_length = int(self.headers.get('Content-Length', 0))
             post_data = self.rfile.read(content_length)
             
@@ -135,7 +195,7 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_error(400, f"Invalid request: {e}")
             return
 
-        if self.path != "/upload":
+        if req_path != "/upload":
             self.send_error(404, "Not found")
             return
 
@@ -185,7 +245,8 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    httpd = HTTPServer((HOST, PORT), Handler)
+    SMART_HOME.start_background_poller()
+    httpd = ThreadingHTTPServer((HOST, PORT), Handler)
     
     # Настройка SSL
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

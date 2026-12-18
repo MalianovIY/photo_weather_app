@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.5.0-openmeteo (2026-12-18)
+- **Локальная интеграция умного дома Xiaomi по LAN (`python/server/xiaomi_home.py`):**
+  - Собственный клиент miIO/MIoT (UDP `54321`, AES-128-CBC) без облака и без `pip install` на Pi (системный `python3-cryptography`, fallback `pycryptodome`).
+  - Фоновый параллельный опрос 5 устройств раз в 3 минуты (`APP_XIAOMI_POLL_INTERVAL`, по умолчанию `180`): Air Purifier 4 Pro, Smart Humidifier 2, Roborock S5, Mi LED Bulb Essential, Mi Bedside Lamp 2; автопоиск нового IP по DID при смене DHCP.
+  - Снимок без токенов пишется атомарно в `cache/xiaomi_status.json`; токены хранятся только в `xiaomi_devices.json` (в `.gitignore`).
+- **Веб-интерфейс (`server.py`, `index.html`):** `ThreadingHTTPServer`, API `GET /api/smart_home`, `POST /api/smart_home/refresh`, `POST /api/smart_home/action`; панель «Умный дом» с метриками и управлением (питание, режимы, ионизатор, уровень и целевая влажность, старт/пауза/база/поиск пылесоса, яркость/цветовая температура/RGB ламп); чип климата в шапке; запрет прямой отдачи `.py/.json/.env/.pem/.key`.
+- **Экран фоторамки (`rust/src/main.rs`, `run.sh`):** под уличной погодой выводится домашний климат (температура, влажность, PM2.5/PM10, статус увлажнителя, ресурс фильтра) с подсветкой предупреждений (нет воды, фильтр ≤ 15%, высокий PM); файл кэша перечитывается только при изменении mtime.
+
 ## v2.4.0-openmeteo (2026-12-18)
 - **Автоскрытие курсора мыши на экране фоторамки (`rust/src/main.rs`):**
   - Курсор автоматически скрывается через 3 секунды отсутствия движения/кликов (`ViewportCommand::CursorVisible(false)` + `CursorIcon::None` для корректной работы в `mutter` / `Xwayland`) и мгновенно появляется при движении мыши (интервал настраивается через `APP_CURSOR_HIDE_SECS`, по умолчанию `3.0`).
