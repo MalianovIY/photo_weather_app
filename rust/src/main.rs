@@ -9,7 +9,7 @@ use image::{imageops::FilterType, GenericImageView};
 use std::ffi::OsStr;
 use std::fs;
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 // for system calls
 // to launch in background
 use tokio::runtime::Runtime;
@@ -22,6 +22,7 @@ use crate::weather::CurrentWeather;
 const PHOTO_UPDATE: u32 = 10; // in seconds
 const WEATHER_UPDATE: u32 = 30; // in minutes
 const PHOTO_SCAN_INTERVAL: f64 = 600.0; // 10 minutes scan
+const DEFAULT_CURSOR_HIDE_SECS: f64 = 3.0; // hide idle mouse cursor after 3s
 
 
 fn get_screen_size() -> [f64; 2] {
@@ -69,7 +70,6 @@ fn main() -> Result<(), eframe::Error> {
     )
 }
 
-#[derive(Default)]
 struct PhotoApp {
     /// Shuffled playback order for on-screen slideshow
     photos: Vec<String>,
@@ -88,11 +88,15 @@ struct PhotoApp {
     wind_dirs_path: String,
     weather_box: String,
     weather_target: (f64, f64),
+    cursor_hide_delay: Duration,
     
     // State
     last_photo_scan: f64,
     last_advance_ts: Option<i64>,
     rng_state: u64,
+    last_pointer_pos: Option<egui::Pos2>,
+    last_pointer_activity: Instant,
+    cursor_hidden: bool,
 }
 
 impl eframe::App for PhotoApp {
@@ -134,36 +138,59 @@ impl eframe::App for PhotoApp {
             self.last_photo_scan = timestamp;
         }
 
-        // --- Keyboard Input ---
+        // --- Keyboard & Pointer Activity Input ---
+        let mut pointer_active = false;
         for event in &ctx.input(|input| input.events.clone()) {
-            if let Event::Key { key, pressed, .. } = event {
-                if *pressed {
-                     match key {
+            match event {
+                Event::PointerMoved(pos) => {
+                    let moved = match self.last_pointer_pos {
+                        Some(prev) => (*pos - prev).length_sq() > 0.25,
+                        None => true,
+                    };
+                    if moved {
+                        self.last_pointer_pos = Some(*pos);
+                        pointer_active = true;
+                    }
+                }
+                Event::PointerButton { .. } | Event::MouseWheel { .. } => {
+                    pointer_active = true;
+                }
+                Event::Key { key, pressed, .. } if *pressed => {
+                    match key {
                         egui::Key::Escape => {
                             ctx.request_repaint();
                             std::process::exit(0);
-                        },
+                        }
                         egui::Key::ArrowLeft => {
-                             if !self.photos.is_empty() {
+                            if !self.photos.is_empty() {
                                 if self.current_photo_index > 0 {
                                     self.current_photo_index -= 1;
                                 } else {
                                     self.current_photo_index = self.photos.len() - 1;
                                 }
                             }
-                        },
+                        }
                         egui::Key::ArrowRight => {
-                             if !self.photos.is_empty() {
+                            if !self.photos.is_empty() {
                                 if self.current_photo_index + 1 < self.photos.len() {
                                     self.current_photo_index += 1;
                                 } else {
                                     self.current_photo_index = 0;
                                 }
                             }
-                        },
+                        }
                         _ => {}
-                     }
+                    }
                 }
+                _ => {}
+            }
+        }
+
+        if pointer_active {
+            self.last_pointer_activity = Instant::now();
+            if self.cursor_hidden {
+                self.cursor_hidden = false;
+                ctx.send_viewport_cmd(egui::ViewportCommand::CursorVisible(true));
             }
         }
 
@@ -244,6 +271,15 @@ impl eframe::App for PhotoApp {
             // Display current time and weather
             self.render_info_panel(ui, screen_rect, &local_time);
         });
+
+        // Auto-hide mouse cursor after idle delay (applied after UI widgets so hover cursors don't override it)
+        if self.last_pointer_activity.elapsed() >= self.cursor_hide_delay {
+            if !self.cursor_hidden {
+                self.cursor_hidden = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::CursorVisible(false));
+            }
+            ctx.set_cursor_icon(egui::CursorIcon::None);
+        }
     }
 }
 
@@ -263,15 +299,31 @@ impl PhotoApp {
             (43.2389, 76.8897)
         };
 
+        let cursor_hide_secs = std::env::var("APP_CURSOR_HIDE_SECS")
+            .ok()
+            .and_then(|v| v.trim().parse::<f64>().ok())
+            .filter(|&s| s >= 0.5)
+            .unwrap_or(DEFAULT_CURSOR_HIDE_SECS);
+
         Self {
+            photos: Vec::new(),
+            sorted_photos: Vec::new(),
+            current_photo_index: 0,
+            current_texture: None,
+            loaded_photo_path: None,
+            window_size: [0, 0],
+            weather_data: None,
             uploads_path,
             wind_dirs_path,
             weather_box,
             weather_target,
+            cursor_hide_delay: Duration::from_secs_f64(cursor_hide_secs),
             last_photo_scan: 0.0,
             last_advance_ts: None,
             rng_state: seed_rng_state(),
-            ..Default::default()
+            last_pointer_pos: None,
+            last_pointer_activity: Instant::now(),
+            cursor_hidden: false,
         }
     }
     
