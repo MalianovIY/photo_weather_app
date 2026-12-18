@@ -65,14 +65,19 @@ if [ ! -d "$APP_SSL_CERT_DIR" ] && [ ! -d "$SERVER_DIR/$APP_SSL_CERT_DIR" ]; the
     fi
 fi
 
-# 4. Wait for X11 Display (:0) to be ready on boot
+# 4. Wait for Wayland or X11 Display to be ready on boot
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 export DISPLAY="${DISPLAY:-:0}"
 export XAUTHORITY="${XAUTHORITY:-/home/ivan/.Xauthority}"
 for _ in $(seq 1 20); do
+    if [ -S "$XDG_RUNTIME_DIR/wayland-0" ]; then
+        export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
+        break
+    fi
     if [ -S /tmp/.X11-unix/X0 ]; then
         break
     fi
-    echo "Waiting for X11 display $DISPLAY..."
+    echo "Waiting for graphical display..."
     sleep 1
 done
 
@@ -90,7 +95,7 @@ cleanup() {
     if [ -n "$SERVER_PID" ]; then
         $USE_SUDO kill "$SERVER_PID" 2>/dev/null || true
     fi
-    $USE_SUDO pkill -f "python.*server.py" 2>/dev/null || true
+    $USE_SUDO pkill -f "server\.py$" 2>/dev/null || true
 }
 trap cleanup EXIT INT TERM
 
@@ -99,8 +104,12 @@ echo "Starting Python Server..."
 SERVER_PID=$!
 
 # 6. Start Rust GUI App
-echo "Starting Rust App on DISPLAY=$DISPLAY..."
+echo "Starting Rust App (WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-none}, DISPLAY=$DISPLAY)..."
 if [ -f "$RUST_BIN" ]; then
+    # Trigger wl_pointer::enter on mutter Wayland after boot when mouse hasn't moved yet
+    if [ -n "$WAYLAND_DISPLAY" ] && [ -e /dev/uinput ] && [ -f "$ROOT_DIR/$PYTHON_DIR/nudge_cursor.py" ]; then
+        (sudo python3 "$ROOT_DIR/$PYTHON_DIR/nudge_cursor.py" >/dev/null 2>&1 || true) &
+    fi
     "$RUST_BIN"
 else
     echo "Error: Rust binary not found at $RUST_BIN."
