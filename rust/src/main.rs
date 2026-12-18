@@ -24,6 +24,7 @@ const PHOTO_UPDATE: u32 = 10; // in seconds
 const WEATHER_UPDATE: u32 = 30; // in minutes
 const PHOTO_SCAN_INTERVAL: f64 = 600.0; // 10 minutes scan
 const DEFAULT_CURSOR_HIDE_SECS: f64 = 3.0; // hide idle mouse cursor after 3s
+const CURSOR_WAKE_DISTANCE_PX: f32 = 6.0; // movement needed to re-show a hidden cursor
 const HOME_STATUS_CHECK_INTERVAL_SECS: u64 = 5; // check local cache/xiaomi_status.json mtime
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -100,6 +101,8 @@ fn main() -> Result<(), eframe::Error> {
         options,
         Box::new(|cc| {
             egui_extras::install_image_loaders(&cc.egui_ctx);
+            // Overlay text is display-only: selectable labels would grab the cursor (I-beam)
+            cc.egui_ctx.style_mut(|s| s.interaction.selectable_labels = false);
             Ok(Box::new(PhotoApp::new()))
         }),
     )
@@ -136,6 +139,7 @@ struct PhotoApp {
     rng_state: u64,
     last_pointer_pos: Option<egui::Pos2>,
     last_pointer_activity: Instant,
+    last_cursor_hide_assert: Instant,
     cursor_hidden: bool,
 }
 
@@ -188,13 +192,21 @@ impl eframe::App for PhotoApp {
         for event in &ctx.input(|input| input.events.clone()) {
             match event {
                 Event::PointerMoved(pos) => {
+                    // Ignore sensor jitter: while hidden, require a real move away from the hide anchor
+                    let threshold_sq = if self.cursor_hidden {
+                        CURSOR_WAKE_DISTANCE_PX * CURSOR_WAKE_DISTANCE_PX
+                    } else {
+                        0.25
+                    };
                     let moved = match self.last_pointer_pos {
-                        Some(prev) => (*pos - prev).length_sq() > 0.25,
-                        None => true,
+                        Some(prev) => (*pos - prev).length_sq() > threshold_sq,
+                        None => !self.cursor_hidden,
                     };
                     if moved {
                         self.last_pointer_pos = Some(*pos);
                         pointer_active = true;
+                    } else if self.last_pointer_pos.is_none() {
+                        self.last_pointer_pos = Some(*pos);
                     }
                 }
                 Event::PointerButton { .. } | Event::MouseWheel { .. } => {
@@ -235,6 +247,7 @@ impl eframe::App for PhotoApp {
             self.last_pointer_activity = Instant::now();
             if self.cursor_hidden {
                 self.cursor_hidden = false;
+                println!("Cursor shown (pointer activity)");
                 ctx.send_viewport_cmd(egui::ViewportCommand::CursorVisible(true));
             }
         }
@@ -321,6 +334,12 @@ impl eframe::App for PhotoApp {
         if self.last_pointer_activity.elapsed() >= self.cursor_hide_delay {
             if !self.cursor_hidden {
                 self.cursor_hidden = true;
+                self.last_cursor_hide_assert = Instant::now();
+                println!("Cursor hidden after {:.1}s idle", self.cursor_hide_delay.as_secs_f64());
+                ctx.send_viewport_cmd(egui::ViewportCommand::CursorVisible(false));
+            } else if self.last_cursor_hide_assert.elapsed() >= Duration::from_secs(2) {
+                // Re-assert periodically in case the compositor/Xwayland restored the cursor
+                self.last_cursor_hide_assert = Instant::now();
                 ctx.send_viewport_cmd(egui::ViewportCommand::CursorVisible(false));
             }
             ctx.set_cursor_icon(egui::CursorIcon::None);
@@ -375,6 +394,7 @@ impl PhotoApp {
             rng_state: seed_rng_state(),
             last_pointer_pos: None,
             last_pointer_activity: Instant::now(),
+            last_cursor_hide_assert: Instant::now(),
             cursor_hidden: false,
         }
     }
