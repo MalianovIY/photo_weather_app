@@ -7,6 +7,7 @@ use gtk::gdk::Display;
 use gtk::prelude::MonitorExt;
 use image::{imageops::FilterType, GenericImageView};
 use serde::Deserialize;
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::Path;
@@ -21,11 +22,101 @@ use crate::weather::CurrentWeather;
 // Global parameters
 // -----------------------------------------------
 const PHOTO_UPDATE: u32 = 10; // in seconds
+const PHOTO_TRANSITION_SECS: f32 = 1.0; // smooth 1s crossfade between photos
 const WEATHER_UPDATE: u32 = 30; // in minutes
 const PHOTO_SCAN_INTERVAL: f64 = 600.0; // 10 minutes scan
 const DEFAULT_CURSOR_HIDE_SECS: f64 = 3.0; // hide idle mouse cursor after 3s
 const CURSOR_WAKE_DISTANCE_PX: f32 = 6.0; // movement needed to re-show a hidden cursor
 const HOME_STATUS_CHECK_INTERVAL_SECS: u64 = 5; // check local cache/xiaomi_status.json mtime
+const SCREEN_SETTINGS_CHECK_INTERVAL_SECS: u64 = 1; // check local cache/screen_settings.json mtime
+const PHOTO_LUMA_CHECK_INTERVAL_SECS: u64 = 5; // check uploads/.photo_luma.json mtime
+
+#[derive(Debug, Clone, Deserialize)]
+struct ScreenSettings {
+    #[serde(default = "default_screen_mode")]
+    mode: String,
+    #[serde(default = "default_brightness_pct")]
+    brightness_pct: u8,
+    #[serde(default = "default_evening_brightness_pct")]
+    evening_brightness_pct: u8,
+    #[serde(default = "default_night_brightness_pct")]
+    night_brightness_pct: u8,
+    #[serde(default = "default_true")]
+    adaptive_luma: bool,
+    #[serde(default = "default_day_start")]
+    day_start: String,
+    #[serde(default = "default_night_start")]
+    night_start: String,
+    #[serde(default = "default_morning_ramp_min")]
+    morning_ramp_min: u16,
+}
+
+impl Default for ScreenSettings {
+    fn default() -> Self {
+        Self {
+            mode: default_screen_mode(),
+            brightness_pct: default_brightness_pct(),
+            evening_brightness_pct: default_evening_brightness_pct(),
+            night_brightness_pct: default_night_brightness_pct(),
+            adaptive_luma: true,
+            day_start: default_day_start(),
+            night_start: default_night_start(),
+            morning_ramp_min: default_morning_ramp_min(),
+        }
+    }
+}
+
+fn default_screen_mode() -> String {
+    "auto".to_string()
+}
+
+fn default_brightness_pct() -> u8 {
+    100
+}
+
+fn default_evening_brightness_pct() -> u8 {
+    70
+}
+
+fn default_night_brightness_pct() -> u8 {
+    35
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_day_start() -> String {
+    "09:00".to_string()
+}
+
+fn default_night_start() -> String {
+    "21:00".to_string()
+}
+
+fn default_morning_ramp_min() -> u16 {
+    30
+}
+
+fn parse_hhmm_minutes(s: &str, fallback: f32) -> f32 {
+    let mut parts = s.trim().split(':');
+    if let (Some(h_str), Some(m_str)) = (parts.next(), parts.next()) {
+        if let (Ok(h), Ok(m)) = (h_str.parse::<u32>(), m_str.parse::<u32>()) {
+            if h < 24 && m < 60 {
+                return (h * 60 + m) as f32;
+            }
+        }
+    }
+    fallback
+}
+
+#[derive(Debug, Clone, Copy)]
+struct DimLevels {
+    /// 0.0 (no dim) .. 0.97 (darkest) for the photo layer
+    photo_dim: f32,
+    /// 0.30 .. 1.0 brightness multiplier for the text overlay (dimmed at 0.5x of base photo dim)
+    text_gain: f32,
+}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 struct XiaomiStatusSnapshot {
@@ -47,6 +138,7 @@ struct HomeClimateSummary {
     pm25: Option<i64>,
     pm10: Option<i64>,
     filter_pct: Option<i64>,
+    any_light_on: Option<bool>,
 }
 
 impl HomeClimateSummary {
@@ -115,17 +207,23 @@ struct PhotoApp {
     sorted_photos: Vec<String>,
     current_photo_index: usize,
     current_texture: Option<egui::TextureHandle>,
+    previous_texture: Option<egui::TextureHandle>,
+    transition_started: Option<Instant>,
+    previous_photo_luma: f32,
     // Track which photo is actually loaded in the texture to avoid reloading
     loaded_photo_path: Option<String>,
     
     window_size: [u32; 2],
     weather_data: Option<CurrentWeather>,
     home_climate: Option<HomeClimateSummary>,
+    screen_settings: ScreenSettings,
+    photo_luma_map: HashMap<String, f32>,
     
     // Config
     uploads_path: String,
     wind_dirs_path: String,
     xiaomi_status_path: String,
+    screen_settings_path: String,
     weather_box: String,
     weather_target: (f64, f64),
     cursor_hide_delay: Duration,
@@ -136,6 +234,10 @@ struct PhotoApp {
     last_weather_fetch_ts: Option<i64>,
     last_home_status_check: Option<Instant>,
     last_home_status_mtime: Option<SystemTime>,
+    last_screen_settings_check: Option<Instant>,
+    last_screen_settings_mtime: Option<SystemTime>,
+    last_photo_luma_check: Option<Instant>,
+    last_photo_luma_mtime: Option<SystemTime>,
     rng_state: u64,
     last_pointer_pos: Option<egui::Pos2>,
     last_pointer_activity: Instant,
@@ -176,8 +278,10 @@ impl eframe::App for PhotoApp {
             self.fetch_weather_data();
         }
 
-        // Refresh indoor Xiaomi climate from local background cache file (non-blocking)
+        // Refresh indoor Xiaomi climate & screen settings from local cache files (non-blocking)
         self.refresh_home_climate_if_needed();
+        self.refresh_screen_settings_if_needed();
+        self.refresh_photo_luma_if_needed();
 
         // Scan for new photos every 10 minutes
         let timestamp = local_time.timestamp() as f64;
@@ -269,6 +373,33 @@ impl eframe::App for PhotoApp {
         }
 
 
+        // Compute smooth 1s crossfade progress (smoothstep) and free previous texture once done
+        let transition_alpha: f32 = if let Some(started) = self.transition_started {
+            let t = (started.elapsed().as_secs_f32() / PHOTO_TRANSITION_SECS).clamp(0.0, 1.0);
+            if t < 1.0 {
+                ctx.request_repaint();
+                t * t * (3.0 - 2.0 * t)
+            } else {
+                self.previous_texture = None;
+                self.transition_started = None;
+                1.0
+            }
+        } else {
+            1.0
+        };
+
+        let target_luma = self.current_photo_luma();
+        let effective_luma = if transition_alpha < 1.0 {
+            self.previous_photo_luma + (target_luma - self.previous_photo_luma) * transition_alpha
+        } else {
+            target_luma
+        };
+        let any_light_on = self.home_climate.as_ref().and_then(|h| h.any_light_on);
+        let mins_of_day = local_time.hour() as f32 * 60.0
+            + local_time.minute() as f32
+            + local_time.second() as f32 / 60.0;
+        let dim = compute_dim_levels(&self.screen_settings, mins_of_day, any_light_on, effective_luma);
+
         egui::CentralPanel::default().show(ctx, |ui| {
             if self.photos.is_empty() {
                  self.scan_for_new_photos();
@@ -278,11 +409,33 @@ impl eframe::App for PhotoApp {
                 }
             }
 
-            // --- Display Image ---
-            if let Some(texture) = &self.current_texture {
-                ui.scope_builder(egui::UiBuilder::new().max_rect(screen_rect), |ui| {
-                    ui.image(texture);
-                });
+            // --- Display Image (with 1s smooth crossfade) ---
+            let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+            if transition_alpha < 1.0 {
+                if let Some(prev_tex) = &self.previous_texture {
+                    ui.painter().image(prev_tex.id(), screen_rect, uv, egui::Color32::WHITE);
+                }
+                if let Some(texture) = &self.current_texture {
+                    let a = (transition_alpha * 255.0).round().clamp(0.0, 255.0) as u8;
+                    ui.painter().image(
+                        texture.id(),
+                        screen_rect,
+                        uv,
+                        egui::Color32::from_white_alpha(a),
+                    );
+                }
+            } else if let Some(texture) = &self.current_texture {
+                ui.painter().image(texture.id(), screen_rect, uv, egui::Color32::WHITE);
+            }
+
+            // --- Dim Photo Layer Only (quadratic curve + precomputed per-photo luma) ---
+            if dim.photo_dim > 0.004 {
+                let alpha = (dim.photo_dim * 255.0).round().clamp(0.0, 248.0) as u8;
+                ui.painter().rect_filled(
+                    screen_rect,
+                    0.0,
+                    egui::Color32::from_rgba_unmultiplied(0, 0, 0, alpha),
+                );
             }
 
             // --- UI Navigation Buttons ---
@@ -326,8 +479,8 @@ impl eframe::App for PhotoApp {
                 }
             });
 
-            // Display current time and weather
-            self.render_info_panel(ui, screen_rect, &local_time);
+            // Display current time, weather and indoor climate (dimmed at 0.5x of base photo dim)
+            self.render_info_panel(ui, screen_rect, &local_time, dim.text_gain);
         });
 
         // Auto-hide mouse cursor after idle delay (applied after UI widgets so hover cursors don't override it)
@@ -354,6 +507,8 @@ impl PhotoApp {
         let wind_dirs_path = std::env::var("APP_WIND_DIRS_DIR").unwrap_or_else(|_| "assets/wind_dirs".to_string());
         let xiaomi_status_path = std::env::var("APP_XIAOMI_STATUS_FILE")
             .unwrap_or_else(|_| "cache/xiaomi_status.json".to_string());
+        let screen_settings_path = std::env::var("APP_SCREEN_SETTINGS_FILE")
+            .unwrap_or_else(|_| "cache/screen_settings.json".to_string());
         
         let weather_box = std::env::var("APP_WEATHER_MAP_BOX").unwrap_or_else(|_| "76.88,43.21,76.96,43.24".to_string());
         let weather_target_str = std::env::var("APP_WEATHER_TARGET_PLACE").unwrap_or_else(|_| "43.2389,76.8897".to_string());
@@ -376,13 +531,19 @@ impl PhotoApp {
             sorted_photos: Vec::new(),
             current_photo_index: 0,
             current_texture: None,
+            previous_texture: None,
+            transition_started: None,
+            previous_photo_luma: 0.45,
             loaded_photo_path: None,
             window_size: [0, 0],
             weather_data: None,
             home_climate: None,
+            screen_settings: ScreenSettings::default(),
+            photo_luma_map: HashMap::new(),
             uploads_path,
             wind_dirs_path,
             xiaomi_status_path,
+            screen_settings_path,
             weather_box,
             weather_target,
             cursor_hide_delay: Duration::from_secs_f64(cursor_hide_secs),
@@ -391,6 +552,10 @@ impl PhotoApp {
             last_weather_fetch_ts: None,
             last_home_status_check: None,
             last_home_status_mtime: None,
+            last_screen_settings_check: None,
+            last_screen_settings_mtime: None,
+            last_photo_luma_check: None,
+            last_photo_luma_mtime: None,
             rng_state: seed_rng_state(),
             last_pointer_pos: None,
             last_pointer_activity: Instant::now(),
@@ -399,7 +564,7 @@ impl PhotoApp {
         }
     }
     
-    fn render_info_panel(&self, ui: &mut egui::Ui, screen_rect: egui::Rect, local_time: &chrono::DateTime<Local>) {
+    fn render_info_panel(&self, ui: &mut egui::Ui, screen_rect: egui::Rect, local_time: &chrono::DateTime<Local>, text_gain: f32) {
          let current_time = local_time.format("%H:%M:%S").to_string();
             ui.scope_builder(
                 egui::UiBuilder::new().max_rect(egui::Rect::from_min_max(
@@ -408,8 +573,22 @@ impl PhotoApp {
                 )),
                 |ui| {
                     let bg_color = egui::Color32::from_rgba_premultiplied(0, 0, 0, 128);
-                    let text_color = egui::Color32::WHITE;
-                    let warn_color = egui::Color32::from_rgb(255, 196, 86);
+                    // Blend subtly toward warm tint in dark modes so night text is gentle on the eyes
+                    let g = text_gain.clamp(0.15, 1.0);
+                    let warmth = ((1.0 - g) * 2.0).clamp(0.0, 1.0);
+                    let base_r = 255.0 - warmth * 12.0;
+                    let base_g = 255.0 - warmth * 26.0;
+                    let base_b = 255.0 - warmth * 48.0;
+                    let text_color = egui::Color32::from_rgb(
+                        (base_r * g).round() as u8,
+                        (base_g * g).round() as u8,
+                        (base_b * g).round() as u8,
+                    );
+                    let warn_color = egui::Color32::from_rgb(
+                        (255.0 * g).round() as u8,
+                        (196.0 * g).round() as u8,
+                        (86.0 * g).round() as u8,
+                    );
 
                     ui.label(
                         egui::RichText::new(format!("{}\n", current_time))
@@ -517,6 +696,69 @@ impl PhotoApp {
         }
     }
 
+    fn refresh_screen_settings_if_needed(&mut self) {
+        let should_check = match self.last_screen_settings_check {
+            Some(prev) => prev.elapsed() >= Duration::from_secs(SCREEN_SETTINGS_CHECK_INTERVAL_SECS),
+            None => true,
+        };
+        if !should_check {
+            return;
+        }
+        self.last_screen_settings_check = Some(Instant::now());
+
+        let meta = match fs::metadata(&self.screen_settings_path) {
+            Ok(m) => m,
+            Err(_) => return,
+        };
+        let mtime = meta.modified().ok();
+        if mtime.is_some() && mtime == self.last_screen_settings_mtime {
+            return;
+        }
+
+        if let Ok(raw) = fs::read_to_string(&self.screen_settings_path) {
+            if let Ok(parsed) = serde_json::from_str::<ScreenSettings>(&raw) {
+                self.screen_settings = parsed;
+                self.last_screen_settings_mtime = mtime;
+            }
+        }
+    }
+
+    fn refresh_photo_luma_if_needed(&mut self) {
+        let should_check = match self.last_photo_luma_check {
+            Some(prev) => prev.elapsed() >= Duration::from_secs(PHOTO_LUMA_CHECK_INTERVAL_SECS),
+            None => true,
+        };
+        if !should_check {
+            return;
+        }
+        self.last_photo_luma_check = Some(Instant::now());
+
+        let luma_path = Path::new(&self.uploads_path).join(".photo_luma.json");
+        let meta = match fs::metadata(&luma_path) {
+            Ok(m) => m,
+            Err(_) => return,
+        };
+        let mtime = meta.modified().ok();
+        if mtime.is_some() && mtime == self.last_photo_luma_mtime {
+            return;
+        }
+
+        if let Ok(raw) = fs::read_to_string(&luma_path) {
+            if let Ok(parsed) = serde_json::from_str::<HashMap<String, f32>>(&raw) {
+                self.photo_luma_map = parsed;
+                self.last_photo_luma_mtime = mtime;
+            }
+        }
+    }
+
+    fn current_photo_luma(&self) -> f32 {
+        self.loaded_photo_path
+            .as_deref()
+            .and_then(|p| Path::new(p).file_name().and_then(OsStr::to_str))
+            .and_then(|name| self.photo_luma_map.get(name).copied())
+            .unwrap_or(0.45)
+    }
+
     fn fetch_weather_data(&mut self) {
         let bbox = self.weather_box.clone();
         let (lat, lon) = self.weather_target;
@@ -621,7 +863,12 @@ impl PhotoApp {
                 color_image,
                 egui::TextureOptions::default(),
             );
-            
+
+            self.previous_photo_luma = self.current_photo_luma();
+            self.previous_texture = self.current_texture.take();
+            if self.previous_texture.is_some() {
+                self.transition_started = Some(Instant::now());
+            }
             self.current_texture = Some(texture);
             self.loaded_photo_path = Some(photo_path);
             
@@ -631,6 +878,68 @@ impl PhotoApp {
             // Optionally remove from list if it fails to load? 
             // or just show nothing/error placeholder.
         }
+    }
+}
+
+fn compute_dim_levels(
+    settings: &ScreenSettings,
+    mins_of_day: f32,
+    any_light_on: Option<bool>,
+    photo_luma: f32,
+) -> DimLevels {
+    let base_b: f32 = if settings.mode == "manual" {
+        (settings.brightness_pct.clamp(10, 100) as f32) / 100.0
+    } else {
+        let dark_pct = if any_light_on.unwrap_or(false) {
+            settings.evening_brightness_pct.clamp(10, 100) as f32
+        } else {
+            settings.night_brightness_pct.clamp(10, 100) as f32
+        };
+
+        let day_start = parse_hhmm_minutes(&settings.day_start, 540.0);
+        let night_start = parse_hhmm_minutes(&settings.night_start, 1260.0);
+        let ramp_min = (settings.morning_ramp_min.min(120)) as f32;
+        let ramp_start = (day_start - ramp_min / 2.0).rem_euclid(1440.0);
+        let ramp_end = (day_start + ramp_min / 2.0).rem_euclid(1440.0);
+
+        let since_ramp_start = (mins_of_day - ramp_start).rem_euclid(1440.0);
+        let day_len = (night_start - ramp_end).rem_euclid(1440.0);
+        let since_ramp_end = (mins_of_day - ramp_end).rem_euclid(1440.0);
+
+        if ramp_min > 0.0 && since_ramp_start < ramp_min {
+            // Smooth morning ramp centered on day_start (e.g. 08:45 .. 09:15)
+            let t = since_ramp_start / ramp_min;
+            (dark_pct + (100.0 - dark_pct) * t) / 100.0
+        } else if since_ramp_end < day_len {
+            // Day
+            1.0
+        } else {
+            // Evening (lamp on) or Night (lamps off)
+            dark_pct / 100.0
+        }
+    };
+
+    // Quadratic perceptual curve: b^2
+    let base_gain = (base_b * base_b).clamp(0.01, 1.0);
+    let base_dim = 1.0 - base_gain;
+
+    // Adapt photo dimming using precomputed photo brightness (brighter photo -> stronger dim)
+    let photo_gain = if settings.adaptive_luma && base_b < 0.999 {
+        let dim_strength = 1.0 - base_b;
+        let raw_ratio = (0.45 / photo_luma.max(0.12)).clamp(0.45, 1.65);
+        let luma_factor = 1.0 + (raw_ratio - 1.0) * dim_strength;
+        (base_gain * luma_factor).clamp(0.03, 1.0)
+    } else {
+        base_gain
+    };
+
+    let photo_dim = (1.0 - photo_gain).clamp(0.0, 0.97);
+    // Text dimming is 0.7x of the base photo dimming
+    let text_dim = (0.7 * base_dim).clamp(0.0, 0.85);
+
+    DimLevels {
+        photo_dim,
+        text_gain: 1.0 - text_dim,
     }
 }
 
@@ -785,6 +1094,34 @@ mod tests {
         dry.water_shortage = true;
         let dry_lines = format_home_climate_lines(&dry);
         assert_eq!(dry_lines[2], ("! Humidifier: No water | Filter: 7%".to_string(), true));
+    }
+
+    #[test]
+    fn computes_quadratic_auto_schedule_and_adaptive_photo_luma() {
+        let cfg = ScreenSettings::default(); // auto, evening=70, night=35, adaptive_luma=true
+
+        // Daytime (14:00 = 840m): no dimming
+        let day = compute_dim_levels(&cfg, 840.0, Some(false), 0.85);
+        assert!(day.photo_dim < 0.001);
+        assert!((day.text_gain - 1.0).abs() < 0.001);
+
+        // Night (23:00 = 1380m), lamps off: brighter photo dimmed more than darker photo, text dimmed 0.7x
+        let night_bright = compute_dim_levels(&cfg, 1380.0, Some(false), 0.85);
+        let night_dark = compute_dim_levels(&cfg, 1380.0, Some(false), 0.18);
+        assert!(night_bright.photo_dim > night_dark.photo_dim);
+        // Base gain = 0.35^2 = 0.1225 -> base_dim = 0.8775 -> text_dim = 0.61425 -> text_gain ~= 0.38575
+        assert!((night_bright.text_gain - 0.38575).abs() < 0.01);
+        assert!((night_dark.text_gain - night_bright.text_gain).abs() < 0.001);
+
+        // Evening (23:00 = 1380m), lamp on: brighter than night
+        let evening = compute_dim_levels(&cfg, 1380.0, Some(true), 0.45);
+        assert!(evening.photo_dim < night_bright.photo_dim);
+
+        // Morning ramp midpoint (09:00 = 540m): halfway between 35% and 100% -> 67.5%
+        let ramp_mid = compute_dim_levels(&cfg, 540.0, Some(false), 0.45);
+        let expected_b = 0.675_f32;
+        let expected_dim = 1.0 - expected_b * expected_b;
+        assert!((ramp_mid.photo_dim - expected_dim).abs() < 0.02);
     }
 }
 

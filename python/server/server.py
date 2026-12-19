@@ -5,6 +5,8 @@ import os
 import sys
 import json
 import shutil
+import threading
+import datetime
 import urllib.parse
 from pathlib import Path
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
@@ -16,6 +18,196 @@ from xiaomi_home import SmartHomeManager
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 APP_ROOT = Path(__file__).resolve().parent.parent.parent
 SMART_HOME = SmartHomeManager(app_root=APP_ROOT)
+SCREEN_SETTINGS_PATH = Path(
+    os.environ.get("APP_SCREEN_SETTINGS_FILE", str(APP_ROOT / "cache" / "screen_settings.json"))
+)
+_LUMA_LOCK = threading.Lock()
+_SCREEN_LOCK = threading.Lock()
+
+
+def _clamp_pct(val: object, default: int) -> int:
+    try:
+        return max(10, min(100, int(val)))  # type: ignore[arg-type]
+    except Exception:
+        return default
+
+
+def _normalize_hhmm(val: object, default: str) -> str:
+    try:
+        parts = str(val).strip().split(":")
+        if len(parts) == 2:
+            h, m = int(parts[0]), int(parts[1])
+            if 0 <= h <= 23 and 0 <= m <= 59:
+                return f"{h:02d}:{m:02d}"
+    except Exception:
+        pass
+    return default
+
+
+def _hhmm_to_min(s: str, default_min: float) -> float:
+    try:
+        h, m = s.split(":")
+        return float(int(h) * 60 + int(m))
+    except Exception:
+        return default_min
+
+
+def _read_screen_settings() -> dict:
+    defaults = {
+        "mode": "auto",
+        "brightness_pct": 100,
+        "evening_brightness_pct": 70,
+        "night_brightness_pct": 35,
+        "adaptive_luma": True,
+        "day_start": "09:00",
+        "night_start": "21:00",
+        "morning_ramp_min": 30,
+    }
+    try:
+        if SCREEN_SETTINGS_PATH.is_file():
+            data = json.loads(SCREEN_SETTINGS_PATH.read_text(encoding="utf-8"))
+            mode = data.get("mode", "auto")
+            if mode not in ("auto", "manual"):
+                mode = "auto"
+            try:
+                ramp_min = max(0, min(120, int(data.get("morning_ramp_min", 30))))
+            except Exception:
+                ramp_min = 30
+            return {
+                "mode": mode,
+                "brightness_pct": _clamp_pct(data.get("brightness_pct", 100), 100),
+                "evening_brightness_pct": _clamp_pct(data.get("evening_brightness_pct", 70), 70),
+                "night_brightness_pct": _clamp_pct(data.get("night_brightness_pct", 35), 35),
+                "adaptive_luma": bool(data.get("adaptive_luma", True)),
+                "day_start": _normalize_hhmm(data.get("day_start", "09:00"), "09:00"),
+                "night_start": _normalize_hhmm(data.get("night_start", "21:00"), "21:00"),
+                "morning_ramp_min": ramp_min,
+            }
+    except Exception:
+        pass
+    return defaults
+
+
+def _write_screen_settings(patch: dict) -> dict:
+    with _SCREEN_LOCK:
+        cur = _read_screen_settings()
+        if "mode" in patch and patch["mode"] in ("auto", "manual"):
+            cur["mode"] = patch["mode"]
+        if "brightness_pct" in patch:
+            cur["brightness_pct"] = _clamp_pct(patch["brightness_pct"], cur["brightness_pct"])
+        if "evening_brightness_pct" in patch:
+            cur["evening_brightness_pct"] = _clamp_pct(
+                patch["evening_brightness_pct"], cur["evening_brightness_pct"]
+            )
+        if "night_brightness_pct" in patch:
+            cur["night_brightness_pct"] = _clamp_pct(
+                patch["night_brightness_pct"], cur["night_brightness_pct"]
+            )
+        if "adaptive_luma" in patch:
+            cur["adaptive_luma"] = bool(patch["adaptive_luma"])
+        if "day_start" in patch:
+            cur["day_start"] = _normalize_hhmm(patch["day_start"], cur["day_start"])
+        if "night_start" in patch:
+            cur["night_start"] = _normalize_hhmm(patch["night_start"], cur["night_start"])
+        if "morning_ramp_min" in patch:
+            try:
+                cur["morning_ramp_min"] = max(0, min(120, int(patch["morning_ramp_min"])))
+            except Exception:
+                pass
+        SCREEN_SETTINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp = SCREEN_SETTINGS_PATH.with_suffix(".tmp")
+        tmp.write_text(json.dumps(cur, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.chmod(tmp, 0o644)
+        tmp.replace(SCREEN_SETTINGS_PATH)
+        return cur
+
+
+def _compute_screen_status(cfg: dict) -> dict:
+    snap = SMART_HOME.get_snapshot()
+    any_light_on = snap.get("summary", {}).get("any_light_on")
+    if cfg["mode"] == "manual":
+        return {
+            **cfg,
+            "any_light_on": any_light_on,
+            "effective_phase": "manual",
+            "effective_brightness_pct": cfg["brightness_pct"],
+        }
+
+    now = datetime.datetime.now()
+    mins = now.hour * 60 + now.minute + now.second / 60.0
+    dark_target = cfg["evening_brightness_pct"] if any_light_on else cfg["night_brightness_pct"]
+
+    day_start = _hhmm_to_min(cfg["day_start"], 540.0)
+    night_start = _hhmm_to_min(cfg["night_start"], 1260.0)
+    ramp_min = float(max(0, min(120, int(cfg.get("morning_ramp_min", 30)))))
+    ramp_start = (day_start - ramp_min / 2.0) % 1440.0
+    ramp_end = (day_start + ramp_min / 2.0) % 1440.0
+
+    since_ramp_start = (mins - ramp_start) % 1440.0
+    day_len = (night_start - ramp_end) % 1440.0
+    since_ramp_end = (mins - ramp_end) % 1440.0
+
+    if ramp_min > 0.0 and since_ramp_start < ramp_min:
+        t = since_ramp_start / ramp_min
+        eff = round(dark_target + (100.0 - dark_target) * t)
+        phase = "morning_ramp"
+    elif since_ramp_end < day_len:
+        eff = 100
+        phase = "day"
+    else:
+        eff = dark_target
+        phase = "evening" if any_light_on else "night"
+
+    return {
+        **cfg,
+        "any_light_on": any_light_on,
+        "effective_phase": phase,
+        "effective_brightness_pct": int(eff),
+    }
+
+
+def _luma_map_path() -> Path:
+    return Path(UPLOAD_DIR) / ".photo_luma.json"
+
+
+def _update_photo_luma(filename: str, luma_val: float) -> None:
+    luma = round(max(0.0, min(1.0, float(luma_val))), 4)
+    p = _luma_map_path()
+    with _LUMA_LOCK:
+        data: dict = {}
+        try:
+            if p.is_file():
+                data = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            data = {}
+        data[filename] = luma
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+        os.chmod(tmp, 0o644)
+        tmp.replace(p)
+
+
+def _remove_photo_luma(filenames: list[str]) -> None:
+    if not filenames:
+        return
+    p = _luma_map_path()
+    with _LUMA_LOCK:
+        if not p.is_file():
+            return
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+            changed = False
+            for fn in filenames:
+                if fn in data:
+                    del data[fn]
+                    changed = True
+            if changed:
+                tmp = p.with_suffix(".tmp")
+                tmp.write_text(json.dumps(data, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+                os.chmod(tmp, 0o644)
+                tmp.replace(p)
+        except Exception:
+            pass
 
 # Get config from env
 HOST = os.environ.get("APP_HOST", "0.0.0.0")
@@ -92,6 +284,11 @@ class Handler(SimpleHTTPRequestHandler):
             self.wfile.write(body)
             return
 
+        # 1c. API: Screen dimming settings & computed auto state
+        if req_path == "/api/screen":
+            self._send_json(200, _compute_screen_status(_read_screen_settings()))
+            return
+
         # 2. Serve uploaded files correctly
         # Url path: /assets/uploads/filename.jpg
         # File path: UPLOAD_DIR/filename.jpg
@@ -102,6 +299,7 @@ class Handler(SimpleHTTPRequestHandler):
             file_path = os.path.join(UPLOAD_DIR, filename)
 
             if os.path.exists(file_path) and os.path.isfile(file_path):
+                _remove_photo_luma(deleted)
                 self.send_response(200)
                 # Guess mime type lightly or just serve
                 self.send_header("Content-Type", SUPPORTED_TYPES.get(filename.lower().split(".")[-1], "application/octet-stream"))
@@ -135,6 +333,18 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         parsed = urllib.parse.urlsplit(self.path)
         req_path = parsed.path
+
+        # API: Update screen dimming settings
+        if req_path == "/api/screen":
+            content_length = int(self.headers.get("Content-Length", 0))
+            post_data = self.rfile.read(content_length)
+            try:
+                data = json.loads(post_data.decode("utf-8"))
+                updated = _write_screen_settings(data if isinstance(data, dict) else {})
+                self._send_json(200, _compute_screen_status(updated))
+            except Exception as exc:
+                self._send_json(400, {"error": str(exc)})
+            return
 
         # API: Force immediate refresh of Smart Home telemetry
         if req_path == "/api/smart_home/refresh":
@@ -186,6 +396,7 @@ class Handler(SimpleHTTPRequestHandler):
                     else:
                         errors.append(f"File not found: {safe_filename}")
                 
+                _remove_photo_luma(deleted)
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
@@ -233,10 +444,16 @@ class Handler(SimpleHTTPRequestHandler):
         with open(save_path, "wb") as f:
             f.write(file_field.file.read())
 
-        # Можно также забрать media_item_id, если нужно
+        # Можно также забрать media_item_id и предвычисленную яркость photo_luma с клиента
         media_id = form.getfirst("google_media_item_id", "")
+        raw_luma = form.getfirst("photo_luma", "")
+        if raw_luma:
+            try:
+                _update_photo_luma(filename, float(raw_luma))
+            except Exception as exc:
+                print(f"Warning: invalid photo_luma for {filename}: {exc}")
 
-        print(f"Saved {filename} (media_item_id={media_id}) -> {save_path}")
+        print(f"Saved {filename} (media_item_id={media_id}, luma={raw_luma or 'n/a'}) -> {save_path}")
 
         self.send_response(200)
         self.send_header("Content-Type", "text/plain; charset=utf-8")

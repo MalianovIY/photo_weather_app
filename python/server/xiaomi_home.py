@@ -523,6 +523,8 @@ class SmartHomeManager:
         purifier = next((d["metrics"] for d in devices if d["online"] and d["model"] == "zhimi.airp.vb4"), {})
         humid = next((d["metrics"] for d in devices if d["online"] and d["model"] == "deerma.humidifier.jsq2w"), {})
         vacuum = next((d["metrics"] for d in devices if d["online"] and d["model"] == "roborock.vacuum.s5"), {})
+        lights = [d["metrics"] for d in devices if d["online"] and d.get("metrics", {}).get("kind") == "light"]
+        any_light_on = any(bool(l.get("power")) for l in lights) if lights else None
 
         room_temp = purifier.get("temperature_c")
         if room_temp is None:
@@ -547,6 +549,7 @@ class SmartHomeManager:
             "vacuum_state_en": vacuum.get("state_en"),
             "vacuum_state_ru": vacuum.get("state_ru"),
             "vacuum_battery_pct": vacuum.get("battery_pct"),
+            "any_light_on": any_light_on,
         }
 
     def execute_action(self, did: str, action: str, value: Any = None) -> dict[str, Any]:

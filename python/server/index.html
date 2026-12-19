@@ -1259,6 +1259,47 @@
             background: transparent;
             cursor: pointer;
         }
+
+        .sh-time-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            align-items: center;
+            font-size: 12px;
+            color: var(--muted);
+        }
+
+        .sh-time-field {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 8px;
+            border-radius: 10px;
+            border: 1px solid var(--stroke);
+            background: rgba(255, 255, 255, .05);
+        }
+
+        .sh-time-field input {
+            border: 0;
+            outline: none;
+            background: transparent;
+            color: var(--text);
+            font-family: var(--mono);
+            font-size: 12.5px;
+            font-weight: 600;
+        }
+
+        .sh-time-field input[type="number"] {
+            width: 48px;
+        }
+
+        .sh-power-ico {
+            width: 14px;
+            height: 14px;
+            flex: 0 0 auto;
+            display: inline-block;
+            vertical-align: -2px;
+        }
     </style>
 </head>
 
@@ -1337,6 +1378,60 @@
                 </div>
             </h2>
             <p class="hint" style="margin-bottom:6px;">Прямой локальный опрос по Wi‑Fi (UDP 54321) каждые 3 минуты в фоне без облака. Управление применяется сразу.</p>
+            <div class="sh-card" style="margin-top:8px;gap:10px;">
+                <div class="sh-card-head" style="align-items:center;flex-wrap:wrap;">
+                    <div class="sh-card-title">
+                        <strong>🖥️ Экран фоторамки (яркость и ночной режим)</strong>
+                        <span class="sh-card-sub" id="screenSubHint">Квадратичная кривая b² · текст 0.7× · 09:00/21:00 + лампы · рассвет 30 мин</span>
+                    </div>
+                    <span id="screenModePill" class="sh-pill">Авто</span>
+                </div>
+                <div class="sh-btn-row">
+                    <button type="button" class="sh-btn" id="screenModeAutoBtn">⏱ Авто</button>
+                    <button type="button" class="sh-btn" id="screenModeManualBtn">🎚 Ручной</button>
+                    <button type="button" class="sh-btn" id="screenAdaptiveBtn" title="Усиливать затемнение светлых фото в темноте по предвычисленной яркости">✨ Авто-яркость фото: Вкл</button>
+                </div>
+                <div id="screenManualControls" style="display:none;flex-direction:column;gap:8px;">
+                    <div class="sh-btn-row">
+                        <button type="button" class="sh-btn" data-screen-br="20">20%</button>
+                        <button type="button" class="sh-btn" data-screen-br="35">35%</button>
+                        <button type="button" class="sh-btn" data-screen-br="50">50%</button>
+                        <button type="button" class="sh-btn" data-screen-br="70">70%</button>
+                        <button type="button" class="sh-btn" data-screen-br="100">100%</button>
+                    </div>
+                    <div class="sh-slider-row">
+                        <span class="lbl">Яркость</span>
+                        <input id="screenBrSlider" type="range" min="10" max="100" step="5" value="100" />
+                        <strong id="screenBrLbl">100%</strong>
+                    </div>
+                </div>
+                <div id="screenAutoControls" style="display:flex;flex-direction:column;gap:8px;">
+                    <div class="sh-time-row">
+                        <label class="sh-time-field">
+                            <span>День с:</span>
+                            <input id="screenDayStart" type="time" value="09:00" />
+                        </label>
+                        <label class="sh-time-field">
+                            <span>Ночь с:</span>
+                            <input id="screenNightStart" type="time" value="21:00" />
+                        </label>
+                        <label class="sh-time-field" title="Плавное увеличение яркости вокруг времени начала дня">
+                            <span>Рассвет (мин):</span>
+                            <input id="screenRampMin" type="number" min="0" max="120" step="5" value="30" />
+                        </label>
+                    </div>
+                    <div class="sh-slider-row">
+                        <span class="lbl">Вечер (лампа)</span>
+                        <input id="screenEveSlider" type="range" min="20" max="100" step="5" value="70" />
+                        <strong id="screenEveLbl">70%</strong>
+                    </div>
+                    <div class="sh-slider-row">
+                        <span class="lbl">Ночь (темно)</span>
+                        <input id="screenNightSlider" type="range" min="10" max="90" step="5" value="35" />
+                        <strong id="screenNightLbl">35%</strong>
+                    </div>
+                </div>
+            </div>
             <div id="smartHomeGrid" class="sh-grid">
                 <div class="hint">Загрузка состояния устройств…</div>
             </div>
@@ -2847,7 +2942,12 @@
             formData.append('file', blob, filename);
             formData.append('google_media_item_id', id);
 
-            log(`Отправляем ${filename} на сервер...`);
+            const photoLuma = await computeBlobLuma(blob);
+            if (photoLuma !== null) {
+                formData.append('photo_luma', photoLuma.toFixed(4));
+            }
+
+            log(`Отправляем ${filename} на сервер${photoLuma !== null ? ` (яркость ${(photoLuma * 100).toFixed(0)}%)` : ''}...`);
             const uploadResp = await fetch('/upload', { method: 'POST', body: formData });
 
             if (!uploadResp.ok) {
@@ -3272,10 +3372,213 @@
             }
 
             fetchSmartHomeCached();
+            initScreenBrightnessControl();
             setInterval(() => {
                 if (!shSliderDragging && shBusyDids.size === 0) {
                     fetchSmartHomeCached();
                 }
+            }, 60000);
+        }
+
+        async function computeBlobLuma(blob) {
+            try {
+                let bmp = null;
+                let img = null;
+                let objUrl = null;
+                if (typeof createImageBitmap === 'function') {
+                    bmp = await createImageBitmap(blob);
+                } else {
+                    objUrl = URL.createObjectURL(blob);
+                    img = await new Promise((resolve, reject) => {
+                        const im = new Image();
+                        im.onload = () => resolve(im);
+                        im.onerror = reject;
+                        im.src = objUrl;
+                    });
+                }
+                const w = 64, h = 36;
+                const canvas = document.createElement('canvas');
+                canvas.width = w;
+                canvas.height = h;
+                const ctx = canvas.getContext('2d', { willReadFrequently: true });
+                ctx.drawImage(bmp || img, 0, 0, w, h);
+                if (bmp && typeof bmp.close === 'function') bmp.close();
+                if (objUrl) URL.revokeObjectURL(objUrl);
+
+                const data = ctx.getImageData(0, 0, w, h).data;
+                const n = w * h;
+                const lumas = new Float32Array(n);
+                let sum = 0;
+                for (let i = 0, p = 0; i < n; i++, p += 4) {
+                    const l = (0.2126 * data[p] + 0.7152 * data[p + 1] + 0.0722 * data[p + 2]) / 255.0;
+                    lumas[i] = l;
+                    sum += l;
+                }
+                lumas.sort();
+                const mean = sum / n;
+                const p90 = lumas[Math.min(n - 1, Math.floor(n * 0.90))];
+                return Math.max(0, Math.min(1, 0.65 * mean + 0.35 * p90));
+            } catch (e) {
+                log(`Не удалось оценить яркость фото: ${e}`, 'warn');
+                return null;
+            }
+        }
+
+        function initScreenBrightnessControl() {
+            const pill = el('screenModePill');
+            const subHint = el('screenSubHint');
+            const autoBtn = el('screenModeAutoBtn');
+            const manualBtn = el('screenModeManualBtn');
+            const adaptiveBtn = el('screenAdaptiveBtn');
+            const manualBox = el('screenManualControls');
+            const autoBox = el('screenAutoControls');
+            const slider = el('screenBrSlider');
+            const lbl = el('screenBrLbl');
+            const eveSlider = el('screenEveSlider');
+            const eveLbl = el('screenEveLbl');
+            const nightSlider = el('screenNightSlider');
+            const nightLbl = el('screenNightLbl');
+            const dayStartInp = el('screenDayStart');
+            const nightStartInp = el('screenNightStart');
+            const rampMinInp = el('screenRampMin');
+            const panel = el('smartHomePanel');
+            if (!slider || !lbl) return;
+
+            let curCfg = {
+                mode: 'auto',
+                brightness_pct: 100,
+                evening_brightness_pct: 70,
+                night_brightness_pct: 35,
+                adaptive_luma: true,
+                day_start: '09:00',
+                night_start: '21:00',
+                morning_ramp_min: 30,
+                effective_phase: 'day',
+                effective_brightness_pct: 100,
+            };
+
+            const phaseText = (d) => {
+                const eff = d.effective_brightness_pct ?? d.brightness_pct ?? 100;
+                switch (d.effective_phase) {
+                    case 'day': return `День · ${eff}%`;
+                    case 'evening': return `Вечер (лампа вкл) · ${eff}%`;
+                    case 'night': return `Ночь (лампы выкл) · ${eff}%`;
+                    case 'morning_ramp': return `Рассвет · ${eff}%`;
+                    default: return `Ручной · ${eff}%`;
+                }
+            };
+
+            const syncUI = (d) => {
+                curCfg = { ...curCfg, ...d };
+                const isAuto = curCfg.mode === 'auto';
+                if (autoBtn) autoBtn.classList.toggle('active', isAuto);
+                if (manualBtn) manualBtn.classList.toggle('active', !isAuto);
+                if (adaptiveBtn) {
+                    adaptiveBtn.classList.toggle('active', Boolean(curCfg.adaptive_luma));
+                    adaptiveBtn.textContent = `✨ Авто-яркость фото: ${curCfg.adaptive_luma ? 'Вкл' : 'Выкл'}`;
+                }
+                if (manualBox) manualBox.style.display = isAuto ? 'none' : 'flex';
+                if (autoBox) autoBox.style.display = isAuto ? 'flex' : 'none';
+                if (pill) {
+                    pill.textContent = phaseText(curCfg);
+                    pill.className = 'sh-pill ' + (curCfg.effective_phase === 'day' ? 'on' : (curCfg.effective_phase === 'night' ? 'warn' : ''));
+                }
+                if (subHint) {
+                    subHint.textContent = `Квадратичная кривая b² · текст 0.7× · ${curCfg.day_start}/${curCfg.night_start} + лампы · рассвет ${curCfg.morning_ramp_min} мин`;
+                }
+
+                const br = Math.max(10, Math.min(100, Number(curCfg.brightness_pct) || 100));
+                slider.value = String(br);
+                lbl.textContent = `${br}%`;
+                document.querySelectorAll('button[data-screen-br]').forEach(b => {
+                    b.classList.toggle('active', Number(b.dataset.screenBr) === br);
+                });
+
+                if (eveSlider && eveLbl) {
+                    const ev = Math.max(20, Math.min(100, Number(curCfg.evening_brightness_pct) || 70));
+                    eveSlider.value = String(ev);
+                    eveLbl.textContent = `${ev}%`;
+                }
+                if (nightSlider && nightLbl) {
+                    const ni = Math.max(10, Math.min(90, Number(curCfg.night_brightness_pct) || 35));
+                    nightSlider.value = String(ni);
+                    nightLbl.textContent = `${ni}%`;
+                }
+                if (dayStartInp && document.activeElement !== dayStartInp) {
+                    dayStartInp.value = curCfg.day_start || '09:00';
+                }
+                if (nightStartInp && document.activeElement !== nightStartInp) {
+                    nightStartInp.value = curCfg.night_start || '21:00';
+                }
+                if (rampMinInp && document.activeElement !== rampMinInp) {
+                    rampMinInp.value = String(curCfg.morning_ramp_min ?? 30);
+                }
+            };
+
+            const savePatch = async (patch) => {
+                syncUI(patch);
+                try {
+                    const resp = await fetch('/api/screen', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(patch),
+                    });
+                    const data = await resp.json();
+                    if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+                    syncUI(data);
+                } catch (err) {
+                    toast('error', `Ошибка настроек экрана: ${err.message || err}`);
+                }
+            };
+
+            if (autoBtn) autoBtn.onclick = () => savePatch({ mode: 'auto' });
+            if (manualBtn) manualBtn.onclick = () => savePatch({ mode: 'manual' });
+            if (adaptiveBtn) adaptiveBtn.onclick = () => savePatch({ adaptive_luma: !curCfg.adaptive_luma });
+
+            slider.addEventListener('input', () => { lbl.textContent = `${slider.value}%`; });
+            slider.addEventListener('change', () => savePatch({ mode: 'manual', brightness_pct: Number(slider.value) }));
+
+            if (eveSlider && eveLbl) {
+                eveSlider.addEventListener('input', () => { eveLbl.textContent = `${eveSlider.value}%`; });
+                eveSlider.addEventListener('change', () => savePatch({ evening_brightness_pct: Number(eveSlider.value) }));
+            }
+            if (nightSlider && nightLbl) {
+                nightSlider.addEventListener('input', () => { nightLbl.textContent = `${nightSlider.value}%`; });
+                nightSlider.addEventListener('change', () => savePatch({ night_brightness_pct: Number(nightSlider.value) }));
+            }
+            if (dayStartInp) {
+                dayStartInp.addEventListener('change', () => {
+                    if (dayStartInp.value) savePatch({ day_start: dayStartInp.value });
+                });
+            }
+            if (nightStartInp) {
+                nightStartInp.addEventListener('change', () => {
+                    if (nightStartInp.value) savePatch({ night_start: nightStartInp.value });
+                });
+            }
+            if (rampMinInp) {
+                rampMinInp.addEventListener('change', () => {
+                    const v = Math.max(0, Math.min(120, parseInt(rampMinInp.value, 10) || 0));
+                    savePatch({ morning_ramp_min: v });
+                });
+            }
+
+            if (panel) {
+                panel.addEventListener('click', (e) => {
+                    const btn = e.target.closest('button[data-screen-br]');
+                    if (btn) savePatch({ mode: 'manual', brightness_pct: Number(btn.dataset.screenBr) });
+                });
+            }
+
+            const refreshScreen = () => {
+                fetch('/api/screen', { cache: 'no-store' })
+                    .then(r => r.ok ? r.json() : null)
+                    .then(d => { if (d) syncUI(d); })
+                    .catch(() => {});
+            };
+            refreshScreen();
+            setInterval(() => {
+                if (!shSliderDragging) refreshScreen();
             }, 60000);
         }
 
@@ -3449,7 +3752,7 @@
                     <div class="sh-controls">
                         <div class="sh-btn-row">
                             <button type="button" class="sh-btn ${m.power ? 'power-on' : ''}" data-sh-did="${did}" data-sh-action="set_power" data-sh-val="${!m.power}" data-sh-type="bool">
-                                ⏻ ${m.power ? 'Выключить' : 'Включить'}
+                                <svg class="sh-power-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v10"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg> ${m.power ? 'Выключить' : 'Включить'}
                             </button>
                             <button type="button" class="sh-btn ${m.mode_code === 0 ? 'active' : ''}" data-sh-did="${did}" data-sh-action="set_mode" data-sh-val="0" data-sh-type="int">Авто</button>
                             <button type="button" class="sh-btn ${m.mode_code === 1 ? 'active' : ''}" data-sh-did="${did}" data-sh-action="set_mode" data-sh-val="1" data-sh-type="int">Ночной</button>
@@ -3487,7 +3790,7 @@
                     <div class="sh-controls">
                         <div class="sh-btn-row">
                             <button type="button" class="sh-btn ${m.power ? 'power-on' : ''}" data-sh-did="${did}" data-sh-action="set_power" data-sh-val="${!m.power}" data-sh-type="bool">
-                                ⏻ ${m.power ? 'Выключить' : 'Включить'}
+                                <svg class="sh-power-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v10"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg> ${m.power ? 'Выключить' : 'Включить'}
                             </button>
                             <button type="button" class="sh-btn ${m.fan_level === 1 ? 'active' : ''}" data-sh-did="${did}" data-sh-action="set_fan_level" data-sh-val="1" data-sh-type="int">Ур. 1</button>
                             <button type="button" class="sh-btn ${m.fan_level === 2 ? 'active' : ''}" data-sh-did="${did}" data-sh-action="set_fan_level" data-sh-val="2" data-sh-type="int">Ур. 2</button>
@@ -3559,7 +3862,7 @@
                     <div class="sh-controls">
                         <div class="sh-btn-row">
                             <button type="button" class="sh-btn ${m.power ? 'power-on' : ''}" data-sh-did="${did}" data-sh-action="set_power" data-sh-val="${!m.power}" data-sh-type="bool">
-                                ⏻ ${m.power ? 'Выключить' : 'Включить'}
+                                <svg class="sh-power-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v10"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg> ${m.power ? 'Выключить' : 'Включить'}
                             </button>
                             <button type="button" class="sh-btn" data-sh-did="${did}" data-sh-action="set_ct" data-sh-val="2700" data-sh-type="int">2700K</button>
                             <button type="button" class="sh-btn" data-sh-did="${did}" data-sh-action="set_ct" data-sh-val="4000" data-sh-type="int">4000K</button>
