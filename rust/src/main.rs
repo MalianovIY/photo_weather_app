@@ -124,9 +124,42 @@ struct XiaomiStatusSnapshot {
     updated_at: Option<u64>,
     #[serde(default)]
     summary: Option<HomeClimateSummary>,
+    #[serde(default)]
+    devices: Vec<XiaomiDeviceStatus>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
+struct XiaomiDeviceStatus {
+    #[serde(default)]
+    model: String,
+    #[serde(default)]
+    online: bool,
+    #[serde(default)]
+    metrics: XiaomiDeviceMetrics,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+struct XiaomiDeviceMetrics {
+    #[serde(default)]
+    power: bool,
+    #[serde(default)]
+    water_shortage: bool,
+    #[serde(default)]
+    fault: i64,
+    #[serde(default)]
+    filter_pct: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DeviceUiState {
+    On,
+    Off,
+    Problem,
+    Offline,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[allow(dead_code)]
 struct HomeClimateSummary {
     room_temp_c: Option<f64>,
     room_humidity_pct: Option<i64>,
@@ -193,11 +226,46 @@ fn main() -> Result<(), eframe::Error> {
         options,
         Box::new(|cc| {
             egui_extras::install_image_loaders(&cc.egui_ctx);
+            install_system_fallback_font(&cc.egui_ctx);
             // Overlay text is display-only: selectable labels would grab the cursor (I-beam)
             cc.egui_ctx.style_mut(|s| s.interaction.selectable_labels = false);
             Ok(Box::new(PhotoApp::new()))
         }),
     )
+}
+
+fn install_system_fallback_font(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    let bold_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf";
+    let reg_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";
+
+    if let Ok(bytes) = fs::read(bold_path) {
+        fonts.font_data.insert(
+            "dejavu_bold".to_owned(),
+            egui::FontData::from_owned(bytes).into(),
+        );
+        fonts.families.insert(
+            egui::FontFamily::Name("hud_bold".into()),
+            vec!["dejavu_bold".to_owned()],
+        );
+        fonts
+            .families
+            .entry(egui::FontFamily::Proportional)
+            .or_default()
+            .push("dejavu_bold".to_owned());
+    } else if let Ok(bytes) = fs::read(reg_path) {
+        fonts.font_data.insert(
+            "dejavu_regular".to_owned(),
+            egui::FontData::from_owned(bytes).into(),
+        );
+        fonts
+            .families
+            .entry(egui::FontFamily::Proportional)
+            .or_default()
+            .push("dejavu_regular".to_owned());
+    }
+
+    ctx.set_fonts(fonts);
 }
 
 struct PhotoApp {
@@ -216,11 +284,13 @@ struct PhotoApp {
     window_size: [u32; 2],
     weather_data: Option<CurrentWeather>,
     home_climate: Option<HomeClimateSummary>,
+    home_devices: Vec<XiaomiDeviceStatus>,
     screen_settings: ScreenSettings,
     photo_luma_map: HashMap<String, f32>,
     
     // Config
     uploads_path: String,
+    #[allow(dead_code)]
     wind_dirs_path: String,
     xiaomi_status_path: String,
     screen_settings_path: String,
@@ -538,6 +608,7 @@ impl PhotoApp {
             window_size: [0, 0],
             weather_data: None,
             home_climate: None,
+            home_devices: Vec::new(),
             screen_settings: ScreenSettings::default(),
             photo_luma_map: HashMap::new(),
             uploads_path,
@@ -565,107 +636,149 @@ impl PhotoApp {
     }
     
     fn render_info_panel(&self, ui: &mut egui::Ui, screen_rect: egui::Rect, local_time: &chrono::DateTime<Local>, text_gain: f32) {
-         let current_time = local_time.format("%H:%M:%S").to_string();
-            ui.scope_builder(
-                egui::UiBuilder::new().max_rect(egui::Rect::from_min_max(
-                    egui::pos2(screen_rect.right() - 670.0, screen_rect.top() + 50.0),
-                    egui::pos2(screen_rect.right() - 90.0, screen_rect.bottom() - 40.0),
-                )),
-                |ui| {
-                    let bg_color = egui::Color32::from_rgba_premultiplied(0, 0, 0, 128);
-                    // Blend subtly toward warm tint in dark modes so night text is gentle on the eyes
-                    let g = text_gain.clamp(0.15, 1.0);
-                    let warmth = ((1.0 - g) * 2.0).clamp(0.0, 1.0);
-                    let base_r = 255.0 - warmth * 12.0;
-                    let base_g = 255.0 - warmth * 26.0;
-                    let base_b = 255.0 - warmth * 48.0;
-                    let text_color = egui::Color32::from_rgb(
-                        (base_r * g).round() as u8,
-                        (base_g * g).round() as u8,
-                        (base_b * g).round() as u8,
-                    );
-                    let warn_color = egui::Color32::from_rgb(
-                        (255.0 * g).round() as u8,
-                        (196.0 * g).round() as u8,
-                        (86.0 * g).round() as u8,
-                    );
+        let current_time = local_time.format("%H:%M:%S").to_string();
+        let panel_rect = compute_info_panel_rect(screen_rect, local_time.timestamp());
 
+        ui.scope_builder(
+            egui::UiBuilder::new().max_rect(panel_rect),
+            |ui| {
+                let bg_color = egui::Color32::from_rgba_premultiplied(0, 0, 0, 128);
+                // Blend subtly toward warm tint in dark modes so night text is gentle on the eyes
+                let g = text_gain.clamp(0.15, 1.0);
+                let warmth = ((1.0 - g) * 2.0).clamp(0.0, 1.0);
+                let base_r = 255.0 - warmth * 12.0;
+                let base_g = 255.0 - warmth * 26.0;
+                let base_b = 255.0 - warmth * 48.0;
+                let text_color = egui::Color32::from_rgb(
+                    (base_r * g).round() as u8,
+                    (base_g * g).round() as u8,
+                    (base_b * g).round() as u8,
+                );
+
+                // Row 1: Time (56px bold) + 56pt vertical gap below
+                let time_family = if ui.fonts(|f| f.families().contains(&egui::FontFamily::Name("hud_bold".into()))) {
+                    egui::FontFamily::Name("hud_bold".into())
+                } else {
+                    egui::FontFamily::Proportional
+                };
+                ui.label(
+                    egui::RichText::new(current_time)
+                        .font(egui::FontId::new(56.0, time_family))
+                        .strong()
+                        .color(text_color)
+                        .background_color(bg_color),
+                );
+                ui.add_space(56.0);
+
+                // Row 2: Outdoor weather (35x35 icon + temp + wind arrow & speed + colored AQI at 35px)
+                if let Some(weather) = &self.weather_data {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 10.0;
+                        let cond = weather.condition.as_deref().unwrap_or("");
+                        draw_weather_icon(ui, cond, g, bg_color, 35.0);
+
+                        let temp_str = match weather.temperature {
+                            Some(t) => format!("{:.1}°C", t),
+                            None => "--°C".to_string(),
+                        };
+                        ui.label(
+                            egui::RichText::new(temp_str)
+                                .size(35.0)
+                                .strong()
+                                .color(text_color)
+                                .background_color(bg_color),
+                        );
+
+                        if let Some(w) = &weather.wind {
+                            let arrow = wind_dir_arrow(w.direction.unwrap_or(0.0));
+                            let spd = w.speed.unwrap_or(0.0);
+                            ui.label(
+                                egui::RichText::new(format!("{} {:.1} m/s", arrow, spd))
+                                    .size(35.0)
+                                    .strong()
+                                    .color(text_color)
+                                    .background_color(bg_color),
+                            );
+                        }
+
+                        if let Some(aqi) = weather.aqi {
+                            ui.label(
+                                egui::RichText::new(format!("{}", aqi))
+                                    .size(35.0)
+                                    .strong()
+                                    .color(aqi_color(aqi, g))
+                                    .background_color(bg_color),
+                            );
+                        }
+                    });
+                } else {
                     ui.label(
-                        egui::RichText::new(format!("{}\n", current_time))
-                            .size(48.0)
+                        egui::RichText::new("...")
+                            .size(35.0)
                             .strong()
                             .color(text_color)
                             .background_color(bg_color),
                     );
-                    if let Some(weather) = &self.weather_data {
-                        ui.label(
-                            egui::RichText::new(format!(
-                                "{}, {}°C",
-                                weather.condition.clone().unwrap_or_else(|| "--".to_string()),
-                                weather.temperature.unwrap_or(-99.0)
-                            ))
-                            .size(32.0).strong().color(text_color).background_color(bg_color),
-                        );
-                        ui.label(
-                            egui::RichText::new(format!(
-                                "AQI: {}, PM2.5 {}µg/m³",
-                                weather.aqi.unwrap_or(0),
-                                weather.concentration.unwrap_or(0.0)
-                            ))
-                            .size(32.0).strong().color(text_color).background_color(bg_color),
-                        );
-                        ui.label(
-                            egui::RichText::new(format!(
-                                "Humidity: {}%",
-                                weather.humidity.unwrap_or(0)
-                            ))
-                            .size(32.0).strong().color(text_color).background_color(bg_color),
-                        );
-                        ui.label(
-                            egui::RichText::new(format!(
-                                "Pressure: {} mmHg",
-                                weather.pressure.unwrap_or(0.0)
-                            ))
-                            .size(32.0).strong().color(text_color).background_color(bg_color),
-                        );
-                        ui.horizontal(|ui| {
-                            if let Some(wind) = &weather.wind {
-                                if let Ok(cwd) = std::env::current_dir() {
-                                    let dir_int = wind.direction.unwrap_or(0.0) as u16; 
-                                    let path = cwd.join(&self.wind_dirs_path).join(format!("{}.svg", dir_int));
-                                    if let Ok(bytes) = fs::read(&path) {
-                                        ui.add(egui::Image::from_bytes(format!("bytes://{}.svg", dir_int), bytes).fit_to_original_size(1.0));
-                                    }
-                                }
-                            }
-                            ui.label(
-                                egui::RichText::new(format!(
-                                    "{} m/s",
-                                    weather.wind.as_ref().map(|w| w.speed.unwrap_or(0.0)).unwrap_or(0.0)
-                                ))
-                                .size(32.0).strong().line_height(Some(32.0)).color(text_color).background_color(bg_color),
-                            )
-                        });
-                    } else {
-                        ui.label("Fetching weather data...");
-                    }
+                }
 
-                    if let Some(home) = &self.home_climate {
-                        if home.has_any_metric() {
-                            ui.add_space(10.0);
-                            for (line, is_warn) in format_home_climate_lines(home) {
+                // Row 3: Indoor climate (35x35 home icon + temp + humidity% + colored AQI at 35px, equal spacing)
+                if let Some(home) = &self.home_climate {
+                    let home_aqi = compute_home_aqi(home.pm25, home.pm10);
+
+                    if home.room_temp_c.is_some() || home.room_humidity_pct.is_some() || home_aqi.is_some() {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 12.0;
+                            draw_home_icon(ui, text_color, bg_color, 35.0);
+
+                            if let Some(temp) = home.room_temp_c {
                                 ui.label(
-                                    egui::RichText::new(line)
-                                        .size(28.0)
+                                    egui::RichText::new(format!("{:.1}°C", temp))
+                                        .size(35.0)
                                         .strong()
-                                        .color(if is_warn { warn_color } else { text_color })
+                                        .color(text_color)
                                         .background_color(bg_color),
                                 );
                             }
-                        }
+                            if let Some(hum) = home.room_humidity_pct {
+                                ui.label(
+                                    egui::RichText::new(format!("{}%", hum))
+                                        .size(35.0)
+                                        .strong()
+                                        .color(text_color)
+                                        .background_color(bg_color),
+                                );
+                            }
+                            if let Some(aqi) = home_aqi {
+                                ui.label(
+                                    egui::RichText::new(format!("{}", aqi))
+                                        .size(35.0)
+                                        .strong()
+                                        .color(aqi_color(aqi, g))
+                                        .background_color(bg_color),
+                                );
+                            }
+                        });
                     }
-                },
-            );
+                }
+
+                // Row 4: Smart Home device status icons (45x45: bulb, bedside lamp, humidifier, purifier)
+                if !self.home_devices.is_empty() {
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 10.0;
+                        let bulb_st = device_ui_state(&self.home_devices, "yeelink.light.color5");
+                        let lamp_st = device_ui_state(&self.home_devices, "yeelink.light.bslamp2");
+                        let hum_st = device_ui_state(&self.home_devices, "deerma.humidifier.jsq2w");
+                        let pur_st = device_ui_state(&self.home_devices, "zhimi.airp.vb4");
+
+                        draw_bulb_icon(ui, bulb_st, device_state_color(bulb_st, g), bg_color, 45.0);
+                        draw_lamp_icon(ui, lamp_st, device_state_color(lamp_st, g), bg_color, 45.0);
+                        draw_humidifier_icon(ui, hum_st, device_state_color(hum_st, g), bg_color, 45.0);
+                        draw_purifier_icon(ui, pur_st, device_state_color(pur_st, g), bg_color, 45.0);
+                    });
+                }
+            },
+        );
     }
 
     fn refresh_home_climate_if_needed(&mut self) {
@@ -691,6 +804,7 @@ impl PhotoApp {
             if let Ok(parsed) = serde_json::from_str::<XiaomiStatusSnapshot>(&raw) {
                 let _ = parsed.updated_at;
                 self.home_climate = parsed.summary;
+                self.home_devices = parsed.devices;
                 self.last_home_status_mtime = mtime;
             }
         }
@@ -943,64 +1057,393 @@ fn compute_dim_levels(
     }
 }
 
-fn format_home_climate_lines(home: &HomeClimateSummary) -> Vec<(String, bool)> {
-    let mut lines = Vec::new();
+/// Shift the overlay panel periodically across perimeter anchors (corners, thirds, midpoints)
+/// with gentle drift to prevent IPS burn-in while keeping navigation buttons clear.
+fn compute_info_panel_rect(screen_rect: egui::Rect, now_ts: i64) -> egui::Rect {
+    let panel_w = 560.0_f32.min((screen_rect.width() - 40.0).max(200.0));
+    let panel_h = 290.0_f32.min((screen_rect.height() - 40.0).max(160.0));
+    let margin_x = 80.0_f32;
+    let margin_y = 42.0_f32;
 
-    // Line 1: Indoor temperature & humidity
-    let mut climate_parts = Vec::new();
-    if let Some(temp) = home.room_temp_c {
-        climate_parts.push(format!("{:.1}°C", temp));
-    }
-    if let Some(hum) = home.room_humidity_pct {
-        climate_parts.push(format!("Hum: {}%", hum));
-    }
-    if !climate_parts.is_empty() {
-        lines.push((format!("Home: {}", climate_parts.join(", ")), false));
-    }
+    let min_x = screen_rect.left() + margin_x;
+    let max_x = (screen_rect.right() - margin_x - panel_w).max(min_x);
+    let min_y = screen_rect.top() + margin_y;
+    let max_y = (screen_rect.bottom() - margin_y - panel_h).max(min_y);
 
-    // Line 2: Indoor air quality (PM2.5 / PM10)
-    let mut air_parts = Vec::new();
-    if let Some(pm25) = home.pm25 {
-        air_parts.push(format!("PM2.5: {}µg/m³", pm25));
-    }
-    if let Some(pm10) = home.pm10 {
-        air_parts.push(format!("PM10: {}µg/m³", pm10));
-    }
-    if !air_parts.is_empty() {
-        let high_pm = home.pm25.unwrap_or(0) > 35 || home.pm10.unwrap_or(0) > 75;
-        lines.push((format!("Home {}", air_parts.join(", ")), high_pm));
-    }
+    // 16 perimeter anchors (fx, fy) in [0.0..1.0]: corners, thirds, and edge midpoints
+    const ANCHORS: [(f32, f32); 16] = [
+        (1.0, 0.0),     // Top-right corner
+        (0.667, 0.0),   // Top edge 2/3
+        (0.5, 0.0),     // Top edge center
+        (0.333, 0.0),   // Top edge 1/3
+        (0.0, 0.0),     // Top-left corner
+        (0.0, 0.333),   // Left edge 1/3
+        (0.0, 0.5),     // Left edge center
+        (0.0, 0.667),   // Left edge 2/3
+        (0.0, 1.0),     // Bottom-left corner
+        (0.333, 1.0),   // Bottom edge 1/3
+        (0.5, 1.0),     // Bottom edge center
+        (0.667, 1.0),   // Bottom edge 2/3
+        (1.0, 1.0),     // Bottom-right corner
+        (1.0, 0.667),   // Right edge 2/3
+        (1.0, 0.5),     // Right edge center
+        (1.0, 0.333),   // Right edge 1/3
+    ];
 
-    // Line 3: Humidifier / filter alerts & status
-    let mut status_parts = Vec::new();
-    let mut warn = false;
-    if home.water_shortage {
-        status_parts.push("! Humidifier: No water".to_string());
-        warn = true;
-    } else if let Some(h_on) = home.humidifier_on {
-        if h_on {
-            if let Some(hh) = home.humidifier_humidity_pct {
-                status_parts.push(format!("Humidifier: On ({}%)", hh));
-            } else {
-                status_parts.push("Humidifier: On".to_string());
-            }
-        } else {
-            status_parts.push("Humidifier: Off".to_string());
+    // Step by 5 mod 16 every 3 minutes (gcd(5, 16) = 1) to visit all 16 anchors in varied order
+    let step = now_ts.div_euclid(180).rem_euclid(16) as usize;
+    let slot = (step * 5) % ANCHORS.len();
+    let (fx, fy) = ANCHORS[slot];
+    let base_x = min_x + (max_x - min_x) * fx;
+    let base_y = min_y + (max_y - min_y) * fy;
+
+    // Smooth sub-anchor drift (amplitude ±26px X, ±18px Y)
+    let phase = (now_ts as f32) * 0.013;
+    let dx = phase.sin() * 26.0;
+    let dy = (phase * 0.71).cos() * 18.0;
+
+    let x = (base_x + dx).clamp(min_x, max_x);
+    let y = (base_y + dy).clamp(min_y, max_y);
+    egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(panel_w, panel_h))
+}
+
+/// Convert meteorological wind direction (0° = from North, blowing South) to 8-way Unicode arrow.
+fn wind_dir_arrow(deg: f64) -> &'static str {
+    let norm = deg.rem_euclid(360.0);
+    let idx = ((norm + 22.5) / 45.0).floor() as usize % 8;
+    // 0°=N (blows South ↓), 45°=NE (↙), 90°=E (←), 135°=SE (↖), 180°=S (↑), 225°=SW (↗), 270°=W (→), 315°=NW (↘)
+    const ARROWS: [&str; 8] = ["↓", "↙", "←", "↖", "↑", "↗", "→", "↘"];
+    ARROWS[idx]
+}
+
+fn scale_color(r: u8, g: u8, b: u8, gain: f32) -> egui::Color32 {
+    let k = gain.clamp(0.15, 1.0);
+    egui::Color32::from_rgb(
+        (r as f32 * k).round() as u8,
+        (g as f32 * k).round() as u8,
+        (b as f32 * k).round() as u8,
+    )
+}
+
+/// Standard US AQI color scale: green, yellow, orange, red, purple, dusty rose/maroon.
+fn aqi_color(aqi: u32, gain: f32) -> egui::Color32 {
+    match aqi {
+        0..=50 => scale_color(76, 217, 100, gain),    // Green
+        51..=100 => scale_color(255, 214, 51, gain),  // Yellow
+        101..=150 => scale_color(255, 145, 55, gain), // Orange
+        151..=200 => scale_color(255, 68, 68, gain),  // Red
+        201..=300 => scale_color(178, 92, 230, gain), // Purple
+        _ => scale_color(172, 78, 112, gain),         // Dusty rose / maroon
+    }
+}
+
+fn linear_aqi(c: f64, bps: &[(f64, f64, u32, u32)]) -> u32 {
+    for &(c_low, c_high, i_low, i_high) in bps {
+        if c <= c_high {
+            let clamped = c.max(c_low);
+            let aqi = ((i_high - i_low) as f64 / (c_high - c_low)) * (clamped - c_low) + i_low as f64;
+            return aqi.round() as u32;
         }
     }
+    500
+}
 
-    if let Some(filter_pct) = home.filter_pct {
-        if filter_pct <= 15 {
-            warn = true;
+fn pm25_to_us_aqi(pm25: f64) -> u32 {
+    let c = (pm25.max(0.0) * 10.0).round() / 10.0;
+    const BPS: [(f64, f64, u32, u32); 6] = [
+        (0.0, 9.0, 0, 50),
+        (9.1, 35.4, 51, 100),
+        (35.5, 55.4, 101, 150),
+        (55.5, 125.4, 151, 200),
+        (125.5, 225.4, 201, 300),
+        (225.5, 500.4, 301, 500),
+    ];
+    linear_aqi(c, &BPS)
+}
+
+fn pm10_to_us_aqi(pm10: f64) -> u32 {
+    let c = pm10.max(0.0).round();
+    const BPS: [(f64, f64, u32, u32); 6] = [
+        (0.0, 54.0, 0, 50),
+        (55.0, 154.0, 51, 100),
+        (155.0, 254.0, 101, 150),
+        (255.0, 354.0, 151, 200),
+        (355.0, 424.0, 201, 300),
+        (425.0, 604.0, 301, 500),
+    ];
+    linear_aqi(c, &BPS)
+}
+
+fn compute_home_aqi(pm25: Option<i64>, pm10: Option<i64>) -> Option<u32> {
+    match (pm25, pm10) {
+        (Some(p25), Some(p10)) => Some(pm25_to_us_aqi(p25 as f64).max(pm10_to_us_aqi(p10 as f64))),
+        (Some(p25), None) => Some(pm25_to_us_aqi(p25 as f64)),
+        (None, Some(p10)) => Some(pm10_to_us_aqi(p10 as f64)),
+        (None, None) => None,
+    }
+}
+
+fn draw_cloud_shape(p: &egui::Painter, rect: egui::Rect, color: egui::Color32) {
+    let w = rect.width();
+    let h = rect.height();
+    let x0 = rect.left();
+    let y0 = rect.top();
+    p.circle_filled(egui::pos2(x0 + w * 0.34, y0 + h * 0.56), w * 0.20, color);
+    p.circle_filled(egui::pos2(x0 + w * 0.53, y0 + h * 0.44), w * 0.24, color);
+    p.circle_filled(egui::pos2(x0 + w * 0.70, y0 + h * 0.58), w * 0.17, color);
+    p.rect_filled(
+        egui::Rect::from_min_max(
+            egui::pos2(x0 + w * 0.30, y0 + h * 0.56),
+            egui::pos2(x0 + w * 0.74, y0 + h * 0.76),
+        ),
+        3.0,
+        color,
+    );
+}
+
+fn draw_sun_shape(p: &egui::Painter, center: egui::Pos2, r: f32, color: egui::Color32) {
+    p.circle_filled(center, r, color);
+    let inner = r + 2.5;
+    let outer = r + 6.0;
+    for i in 0..8 {
+        let ang = (i as f32) * std::f32::consts::FRAC_PI_4;
+        let dir = egui::vec2(ang.cos(), ang.sin());
+        p.line_segment(
+            [center + dir * inner, center + dir * outer],
+            egui::Stroke::new(2.2, color),
+        );
+    }
+}
+
+fn draw_weather_icon(ui: &mut egui::Ui, condition: &str, gain: f32, bg: egui::Color32, icon_px: f32) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(icon_px, icon_px), egui::Sense::hover());
+    let p = ui.painter();
+    let s = icon_px / 48.0;
+    p.rect_filled(rect, 5.0 * s, bg);
+
+    let c = condition.to_ascii_lowercase();
+    let sun_col = scale_color(255, 214, 70, gain);
+    let cloud_col = scale_color(235, 240, 248, gain);
+    let rain_col = scale_color(110, 185, 255, gain);
+    let snow_col = scale_color(210, 240, 255, gain);
+    let bolt_col = scale_color(255, 220, 70, gain);
+    let fog_col = scale_color(205, 212, 222, gain);
+
+    if c.contains("thunder") {
+        let cloud_rect = egui::Rect::from_min_size(rect.min, egui::vec2(48.0 * s, 36.0 * s));
+        draw_cloud_shape(p, cloud_rect, cloud_col);
+        let x0 = rect.left();
+        let y0 = rect.top();
+        p.line_segment(
+            [egui::pos2(x0 + 25.5 * s, y0 + 25.5 * s), egui::pos2(x0 + 19.5 * s, y0 + 34.5 * s)],
+            egui::Stroke::new(3.2 * s, bolt_col),
+        );
+        p.line_segment(
+            [egui::pos2(x0 + 19.5 * s, y0 + 34.5 * s), egui::pos2(x0 + 27.0 * s, y0 + 34.5 * s)],
+            egui::Stroke::new(3.2 * s, bolt_col),
+        );
+        p.line_segment(
+            [egui::pos2(x0 + 27.0 * s, y0 + 34.5 * s), egui::pos2(x0 + 21.0 * s, y0 + 43.5 * s)],
+            egui::Stroke::new(3.2 * s, bolt_col),
+        );
+    } else if c.contains("snow") || c.contains("sleet") {
+        let cloud_rect = egui::Rect::from_min_size(rect.min, egui::vec2(48.0 * s, 36.0 * s));
+        draw_cloud_shape(p, cloud_rect, cloud_col);
+        for dx in [15.0_f32, 24.5, 34.5] {
+            p.circle_filled(egui::pos2(rect.left() + dx * s, rect.top() + 37.5 * s), 3.0 * s, snow_col);
         }
-        status_parts.push(format!("Filter: {}%", filter_pct));
+    } else if c.contains("rain") || c.contains("drizzle") || c.contains("shower") {
+        let cloud_rect = egui::Rect::from_min_size(rect.min, egui::vec2(48.0 * s, 36.0 * s));
+        draw_cloud_shape(p, cloud_rect, cloud_col);
+        for dx in [15.5_f32, 24.5, 33.5] {
+            p.line_segment(
+                [
+                    egui::pos2(rect.left() + dx * s, rect.top() + 31.5 * s),
+                    egui::pos2(rect.left() + (dx - 3.0) * s, rect.top() + 42.0 * s),
+                ],
+                egui::Stroke::new(2.8 * s, rain_col),
+            );
+        }
+    } else if c.contains("fog") {
+        for dy in [15.0_f32, 24.0, 33.0] {
+            p.line_segment(
+                [
+                    egui::pos2(rect.left() + 7.5 * s, rect.top() + dy * s),
+                    egui::pos2(rect.right() - 7.5 * s, rect.top() + dy * s),
+                ],
+                egui::Stroke::new(3.6 * s, fog_col),
+            );
+        }
+    } else if c.contains("partly") || c.contains("mainly") {
+        draw_sun_shape(p, egui::pos2(rect.left() + 18.0 * s, rect.top() + 18.0 * s), 7.5 * s, sun_col);
+        let cloud_rect = egui::Rect::from_min_size(
+            egui::pos2(rect.left() + 3.0 * s, rect.top() + 6.0 * s),
+            egui::vec2(45.0 * s, 42.0 * s),
+        );
+        draw_cloud_shape(p, cloud_rect, cloud_col);
+    } else if c.contains("overcast") || c.contains("cloud") {
+        draw_cloud_shape(p, rect, cloud_col);
+    } else {
+        // Clear sky or fallback
+        draw_sun_shape(p, rect.center(), 9.5 * s, sun_col);
     }
+}
 
-    if !status_parts.is_empty() {
-        lines.push((status_parts.join(" | "), warn));
+fn draw_home_icon(ui: &mut egui::Ui, color: egui::Color32, bg: egui::Color32, icon_px: f32) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(icon_px, icon_px), egui::Sense::hover());
+    let p = ui.painter();
+    let s = icon_px / 45.0;
+    p.rect_filled(rect, 5.0 * s, bg);
+
+    let x0 = rect.left();
+    let y0 = rect.top();
+    let roof_stroke = egui::Stroke::new(3.6 * s, color);
+    p.line_segment(
+        [egui::pos2(x0 + 6.0 * s, y0 + 22.5 * s), egui::pos2(x0 + 22.5 * s, y0 + 7.5 * s)],
+        roof_stroke,
+    );
+    p.line_segment(
+        [egui::pos2(x0 + 22.5 * s, y0 + 7.5 * s), egui::pos2(x0 + 39.0 * s, y0 + 22.5 * s)],
+        roof_stroke,
+    );
+    let body = egui::Rect::from_min_max(
+        egui::pos2(x0 + 11.0 * s, y0 + 21.0 * s),
+        egui::pos2(x0 + 34.0 * s, y0 + 38.0 * s),
+    );
+    p.rect_stroke(body, 1.5 * s, egui::Stroke::new(3.0 * s, color), egui::StrokeKind::Inside);
+    let door = egui::Rect::from_min_max(
+        egui::pos2(x0 + 19.5 * s, y0 + 28.0 * s),
+        egui::pos2(x0 + 25.5 * s, y0 + 38.0 * s),
+    );
+    p.rect_filled(door, 0.8 * s, color);
+}
+
+fn device_ui_state(devices: &[XiaomiDeviceStatus], model: &str) -> DeviceUiState {
+    let Some(dev) = devices.iter().find(|d| d.model == model) else {
+        return DeviceUiState::Offline;
+    };
+    if !dev.online {
+        return DeviceUiState::Offline;
     }
+    let has_problem = match model {
+        "deerma.humidifier.jsq2w" => dev.metrics.water_shortage || dev.metrics.fault != 0,
+        "zhimi.airp.vb4" => dev.metrics.filter_pct.map(|p| p <= 15).unwrap_or(false),
+        _ => false,
+    };
+    if has_problem {
+        DeviceUiState::Problem
+    } else if dev.metrics.power {
+        DeviceUiState::On
+    } else {
+        DeviceUiState::Off
+    }
+}
 
-    lines
+fn device_state_color(state: DeviceUiState, gain: f32) -> egui::Color32 {
+    match state {
+        DeviceUiState::On => scale_color(76, 217, 100, gain),       // Green
+        DeviceUiState::Off => scale_color(142, 150, 162, gain),     // Muted gray
+        DeviceUiState::Problem => scale_color(255, 190, 55, gain),  // Amber warning
+        DeviceUiState::Offline => scale_color(255, 82, 82, gain),   // Red offline
+    }
+}
+
+/// Pear-shaped smart bulb icon (yeelink.light.color5).
+fn draw_bulb_icon(ui: &mut egui::Ui, state: DeviceUiState, color: egui::Color32, bg: egui::Color32, icon_px: f32) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(icon_px, icon_px), egui::Sense::hover());
+    let p = ui.painter();
+    let s = icon_px / 44.0;
+    p.rect_filled(rect, 5.0 * s, bg);
+
+    let cx = rect.center().x;
+    let y0 = rect.top();
+    let bulb_center = egui::pos2(cx, y0 + 18.0 * s);
+    p.circle_stroke(bulb_center, 8.5 * s, egui::Stroke::new(2.8 * s, color));
+    if state == DeviceUiState::On {
+        p.circle_filled(bulb_center, 5.2 * s, color);
+    }
+    p.rect_filled(
+        egui::Rect::from_min_max(egui::pos2(cx - 4.5 * s, y0 + 27.5 * s), egui::pos2(cx + 4.5 * s, y0 + 34.5 * s)),
+        1.5 * s,
+        color,
+    );
+    p.line_segment(
+        [egui::pos2(cx - 3.0 * s, y0 + 37.5 * s), egui::pos2(cx + 3.0 * s, y0 + 37.5 * s)],
+        egui::Stroke::new(2.4 * s, color),
+    );
+}
+
+/// Cylindrical bedside lamp icon (yeelink.light.bslamp2).
+fn draw_lamp_icon(ui: &mut egui::Ui, state: DeviceUiState, color: egui::Color32, bg: egui::Color32, icon_px: f32) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(icon_px, icon_px), egui::Sense::hover());
+    let p = ui.painter();
+    let s = icon_px / 44.0;
+    p.rect_filled(rect, 5.0 * s, bg);
+
+    let cx = rect.center().x;
+    let y0 = rect.top();
+    let shade = egui::Rect::from_min_max(egui::pos2(cx - 9.0 * s, y0 + 8.0 * s), egui::pos2(cx + 9.0 * s, y0 + 29.0 * s));
+    if state == DeviceUiState::On {
+        p.rect_filled(shade, 4.0 * s, color);
+    } else {
+        p.rect_stroke(shade, 4.0 * s, egui::Stroke::new(2.8 * s, color), egui::StrokeKind::Inside);
+    }
+    p.rect_filled(
+        egui::Rect::from_min_max(egui::pos2(cx - 10.0 * s, y0 + 31.5 * s), egui::pos2(cx + 10.0 * s, y0 + 36.5 * s)),
+        2.0 * s,
+        color,
+    );
+}
+
+/// Humidifier icon: water droplet + mist dots (deerma.humidifier.jsq2w).
+fn draw_humidifier_icon(ui: &mut egui::Ui, state: DeviceUiState, color: egui::Color32, bg: egui::Color32, icon_px: f32) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(icon_px, icon_px), egui::Sense::hover());
+    let p = ui.painter();
+    let s = icon_px / 44.0;
+    p.rect_filled(rect, 5.0 * s, bg);
+
+    let cx = rect.center().x;
+    let y0 = rect.top();
+    let drop_center = egui::pos2(cx, y0 + 26.5 * s);
+    p.circle_filled(drop_center, 7.5 * s, color);
+    p.add(egui::Shape::convex_polygon(
+        vec![
+            egui::pos2(cx, y0 + 11.5 * s),
+            egui::pos2(cx - 7.0 * s, y0 + 24.5 * s),
+            egui::pos2(cx + 7.0 * s, y0 + 24.5 * s),
+        ],
+        color,
+        egui::Stroke::NONE,
+    ));
+    if state == DeviceUiState::On {
+        for (dx, dy) in [(-5.0_f32, 7.0_f32), (0.0, 5.5), (5.0, 7.0)] {
+            p.circle_filled(egui::pos2(cx + dx * s, y0 + dy * s), 1.7 * s, color);
+        }
+    }
+}
+
+/// Tower air purifier icon (zhimi.airp.vb4).
+fn draw_purifier_icon(ui: &mut egui::Ui, state: DeviceUiState, color: egui::Color32, bg: egui::Color32, icon_px: f32) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(icon_px, icon_px), egui::Sense::hover());
+    let p = ui.painter();
+    let s = icon_px / 44.0;
+    p.rect_filled(rect, 5.0 * s, bg);
+
+    let cx = rect.center().x;
+    let y0 = rect.top();
+    let body = egui::Rect::from_min_max(egui::pos2(cx - 9.0 * s, y0 + 9.0 * s), egui::pos2(cx + 9.0 * s, y0 + 36.5 * s));
+    p.rect_stroke(body, 2.5 * s, egui::Stroke::new(2.6 * s, color), egui::StrokeKind::Inside);
+    if state == DeviceUiState::On {
+        p.circle_filled(egui::pos2(cx, y0 + 16.5 * s), 3.0 * s, color);
+    } else {
+        p.circle_stroke(egui::pos2(cx, y0 + 16.5 * s), 3.0 * s, egui::Stroke::new(2.0 * s, color));
+    }
+    for dy in [24.0_f32, 28.0, 32.0] {
+        p.line_segment(
+            [egui::pos2(cx - 5.0 * s, y0 + dy * s), egui::pos2(cx + 5.0 * s, y0 + dy * s)],
+            egui::Stroke::new(2.0 * s, color),
+        );
+    }
 }
 
 fn seed_rng_state() -> u64 {
@@ -1067,33 +1510,63 @@ mod tests {
     }
 
     #[test]
-    fn formats_home_climate_lines_with_alerts() {
-        let raw = r#"{
-            "updated_at": 1797594342,
-            "summary": {
-                "room_temp_c": 21.4,
-                "room_humidity_pct": 26,
-                "humidifier_humidity_pct": 68,
-                "humidifier_on": false,
-                "water_shortage": false,
-                "purifier_on": true,
-                "pm25": 10,
-                "pm10": 1,
-                "filter_pct": 7
-            }
-        }"#;
-        let parsed: XiaomiStatusSnapshot = serde_json::from_str(raw).unwrap();
-        let summary = parsed.summary.unwrap();
-        let lines = format_home_climate_lines(&summary);
-        assert_eq!(lines.len(), 3);
-        assert_eq!(lines[0], ("Home: 21.4°C, Hum: 26%".to_string(), false));
-        assert_eq!(lines[1], ("Home PM2.5: 10µg/m³, PM10: 1µg/m³".to_string(), false));
-        assert_eq!(lines[2], ("Humidifier: Off | Filter: 7%".to_string(), true));
+    fn computes_wind_arrow_home_aqi_and_dynamic_panel_position() {
+        assert_eq!(wind_dir_arrow(0.0), "↓");
+        assert_eq!(wind_dir_arrow(90.0), "←");
+        assert_eq!(wind_dir_arrow(180.0), "↑");
+        assert_eq!(wind_dir_arrow(270.0), "→");
+        assert_eq!(wind_dir_arrow(315.0), "↘");
 
-        let mut dry = summary.clone();
-        dry.water_shortage = true;
-        let dry_lines = format_home_climate_lines(&dry);
-        assert_eq!(dry_lines[2], ("! Humidifier: No water | Filter: 7%".to_string(), true));
+        assert_eq!(compute_home_aqi(Some(9), Some(1)), Some(50));
+        assert_eq!(compute_home_aqi(Some(20), Some(10)), Some(71));
+        assert_eq!(compute_home_aqi(Some(5), Some(100)), Some(73));
+        assert_eq!(compute_home_aqi(None, None), None);
+
+        assert_eq!(aqi_color(25, 1.0), egui::Color32::from_rgb(76, 217, 100));
+        assert_eq!(aqi_color(75, 1.0), egui::Color32::from_rgb(255, 214, 51));
+        assert_eq!(aqi_color(175, 1.0), egui::Color32::from_rgb(255, 68, 68));
+        assert_eq!(aqi_color(250, 1.0), egui::Color32::from_rgb(178, 92, 230));
+        assert_eq!(aqi_color(350, 1.0), egui::Color32::from_rgb(172, 78, 112));
+
+        let screen = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1920.0, 1080.0));
+        let mut positions = std::collections::HashSet::new();
+        for step in 0..16_i64 {
+            let r = compute_info_panel_rect(screen, step * 180);
+            assert!(screen.contains_rect(r));
+            assert!(r.left() >= 80.0 && r.right() <= 1840.0);
+            positions.insert((r.left().round() as i32, r.top().round() as i32));
+        }
+        assert_eq!(positions.len(), 16, "Should visit all 16 distinct perimeter anchors");
+    }
+
+    #[test]
+    fn resolves_device_ui_states() {
+        let devices = vec![
+            XiaomiDeviceStatus {
+                model: "yeelink.light.color5".into(),
+                online: true,
+                metrics: XiaomiDeviceMetrics { power: true, ..Default::default() },
+            },
+            XiaomiDeviceStatus {
+                model: "yeelink.light.bslamp2".into(),
+                online: true,
+                metrics: XiaomiDeviceMetrics { power: false, ..Default::default() },
+            },
+            XiaomiDeviceStatus {
+                model: "deerma.humidifier.jsq2w".into(),
+                online: true,
+                metrics: XiaomiDeviceMetrics { power: true, water_shortage: true, ..Default::default() },
+            },
+            XiaomiDeviceStatus {
+                model: "zhimi.airp.vb4".into(),
+                online: false,
+                metrics: XiaomiDeviceMetrics { power: true, filter_pct: Some(50), ..Default::default() },
+            },
+        ];
+        assert_eq!(device_ui_state(&devices, "yeelink.light.color5"), DeviceUiState::On);
+        assert_eq!(device_ui_state(&devices, "yeelink.light.bslamp2"), DeviceUiState::Off);
+        assert_eq!(device_ui_state(&devices, "deerma.humidifier.jsq2w"), DeviceUiState::Problem);
+        assert_eq!(device_ui_state(&devices, "zhimi.airp.vb4"), DeviceUiState::Offline);
     }
 
     #[test]
