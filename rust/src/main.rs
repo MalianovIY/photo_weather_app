@@ -670,111 +670,117 @@ impl PhotoApp {
                 );
                 ui.add_space(56.0);
 
-                // Row 2: Outdoor weather (35x35 icon + temp + wind arrow & speed + colored AQI at 35px)
+                // Row 2: Outdoor weather (fixed 64px row height + centered alignment so every item shares one baseline)
                 if let Some(weather) = &self.weather_data {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 10.0;
-                        let cond = weather.condition.as_deref().unwrap_or("");
-                        draw_weather_icon(ui, cond, g, bg_color, 35.0);
+                    ui.allocate_ui(egui::vec2(ui.available_width(), 64.0), |ui| {
+                        ui.horizontal_centered(|ui| {
+                            ui.spacing_mut().item_spacing.x = 15.0;
+                            let cond = weather.condition.as_deref().unwrap_or("");
+                            draw_weather_icon(ui, cond, g, bg_color, 52.5);
 
-                        let temp_str = match weather.temperature {
-                            Some(t) => format!("{:.1}°C", t),
-                            None => "--°C".to_string(),
-                        };
-                        ui.label(
-                            egui::RichText::new(temp_str)
-                                .size(35.0)
-                                .strong()
-                                .color(text_color)
-                                .background_color(bg_color),
-                        );
-
-                        if let Some(w) = &weather.wind {
-                            let arrow = wind_dir_arrow(w.direction.unwrap_or(0.0));
-                            let spd = w.speed.unwrap_or(0.0);
+                            let temp_str = match weather.temperature {
+                                Some(t) => format!("{:.1}°C", t),
+                                None => "--°C".to_string(),
+                            };
                             ui.label(
-                                egui::RichText::new(format!("{} {:.1} m/s", arrow, spd))
-                                    .size(35.0)
+                                egui::RichText::new(temp_str)
+                                    .size(52.5)
                                     .strong()
                                     .color(text_color)
                                     .background_color(bg_color),
                             );
-                        }
 
-                        if let Some(aqi) = weather.aqi {
-                            ui.label(
-                                egui::RichText::new(format!("{}", aqi))
-                                    .size(35.0)
-                                    .strong()
-                                    .color(aqi_color(aqi, g))
-                                    .background_color(bg_color),
-                            );
-                        }
-                    });
-                } else {
-                    ui.label(
-                        egui::RichText::new("...")
-                            .size(35.0)
-                            .strong()
-                            .color(text_color)
-                            .background_color(bg_color),
-                    );
-                }
-
-                // Row 3: Indoor climate (35x35 home icon + temp + humidity% + colored AQI at 35px, equal spacing)
-                if let Some(home) = &self.home_climate {
-                    let home_aqi = compute_home_aqi(home.pm25, home.pm10);
-
-                    if home.room_temp_c.is_some() || home.room_humidity_pct.is_some() || home_aqi.is_some() {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 12.0;
-                            draw_home_icon(ui, text_color, bg_color, 35.0);
-
-                            if let Some(temp) = home.room_temp_c {
+                            if let Some(w) = &weather.wind {
+                                let dir = w.direction.unwrap_or(0.0);
+                                let spd = w.speed.unwrap_or(0.0);
+                                // Larger by 2x icon corner radius (~11px): 52.5 + 11.0 = 63.5px
+                                draw_wind_arrow_icon(ui, dir, text_color, bg_color, 63.5);
                                 ui.label(
-                                    egui::RichText::new(format!("{:.1}°C", temp))
-                                        .size(35.0)
+                                    egui::RichText::new(format!("{:.1} m/s", spd))
+                                        .size(52.5)
                                         .strong()
                                         .color(text_color)
                                         .background_color(bg_color),
                                 );
                             }
-                            if let Some(hum) = home.room_humidity_pct {
-                                ui.label(
-                                    egui::RichText::new(format!("{}%", hum))
-                                        .size(35.0)
-                                        .strong()
-                                        .color(text_color)
-                                        .background_color(bg_color),
-                                );
-                            }
-                            if let Some(aqi) = home_aqi {
+
+                            if let Some(aqi) = weather.aqi {
                                 ui.label(
                                     egui::RichText::new(format!("{}", aqi))
-                                        .size(35.0)
+                                        .size(52.5)
                                         .strong()
                                         .color(aqi_color(aqi, g))
                                         .background_color(bg_color),
                                 );
                             }
                         });
+                    });
+                } else {
+                    ui.label(
+                        egui::RichText::new("...")
+                            .size(52.5)
+                            .strong()
+                            .color(text_color)
+                            .background_color(bg_color),
+                    );
+                }
+
+                // Row 3: Indoor climate (fixed 64px row height + centered alignment, equal spacing)
+                if let Some(home) = &self.home_climate {
+                    let home_aqi = compute_home_aqi(home.pm25, home.pm10);
+
+                    if home.room_temp_c.is_some() || home.room_humidity_pct.is_some() || home_aqi.is_some() {
+                        ui.allocate_ui(egui::vec2(ui.available_width(), 64.0), |ui| {
+                            ui.horizontal_centered(|ui| {
+                                ui.spacing_mut().item_spacing.x = 18.0;
+                                draw_home_icon(ui, text_color, bg_color, 52.5);
+
+                                if let Some(temp) = home.room_temp_c {
+                                    ui.label(
+                                        egui::RichText::new(format!("{:.1}°C", temp))
+                                            .size(52.5)
+                                            .strong()
+                                            .color(text_color)
+                                            .background_color(bg_color),
+                                    );
+                                }
+                                if let Some(hum) = home.room_humidity_pct {
+                                    ui.label(
+                                        egui::RichText::new(format!("{}%", hum))
+                                            .size(52.5)
+                                            .strong()
+                                            .color(text_color)
+                                            .background_color(bg_color),
+                                    );
+                                }
+                                if let Some(aqi) = home_aqi {
+                                    ui.label(
+                                        egui::RichText::new(format!("{}", aqi))
+                                            .size(52.5)
+                                            .strong()
+                                            .color(aqi_color(aqi, g))
+                                            .background_color(bg_color),
+                                    );
+                                }
+                            });
+                        });
                     }
                 }
 
-                // Row 4: Smart Home device status icons (45x45: bulb, bedside lamp, humidifier, purifier)
+                // Row 4: Smart Home device status icons (67.5x67.5: bulb, bedside lamp, humidifier, purifier)
                 if !self.home_devices.is_empty() {
-                    ui.add_space(4.0);
+                    ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 10.0;
+                        ui.spacing_mut().item_spacing.x = 15.0;
                         let bulb_st = device_ui_state(&self.home_devices, "yeelink.light.color5");
                         let lamp_st = device_ui_state(&self.home_devices, "yeelink.light.bslamp2");
                         let hum_st = device_ui_state(&self.home_devices, "deerma.humidifier.jsq2w");
                         let pur_st = device_ui_state(&self.home_devices, "zhimi.airp.vb4");
 
-                        draw_bulb_icon(ui, bulb_st, device_state_color(bulb_st, g), bg_color, 45.0);
-                        draw_lamp_icon(ui, lamp_st, device_state_color(lamp_st, g), bg_color, 45.0);
-                        draw_humidifier_icon(ui, hum_st, device_state_color(hum_st, g), bg_color, 45.0);
-                        draw_purifier_icon(ui, pur_st, device_state_color(pur_st, g), bg_color, 45.0);
+                        draw_bulb_icon(ui, bulb_st, device_state_color(bulb_st, g), bg_color, 67.5);
+                        draw_lamp_icon(ui, lamp_st, device_state_color(lamp_st, g), bg_color, 67.5);
+                        draw_humidifier_icon(ui, hum_st, device_state_color(hum_st, g), bg_color, 67.5);
+                        draw_purifier_icon(ui, pur_st, device_state_color(pur_st, g), bg_color, 67.5);
                     });
                 }
             },
@@ -1060,8 +1066,8 @@ fn compute_dim_levels(
 /// Shift the overlay panel periodically across perimeter anchors (corners, thirds, midpoints)
 /// with gentle drift to prevent IPS burn-in while keeping navigation buttons clear.
 fn compute_info_panel_rect(screen_rect: egui::Rect, now_ts: i64) -> egui::Rect {
-    let panel_w = 560.0_f32.min((screen_rect.width() - 40.0).max(200.0));
-    let panel_h = 290.0_f32.min((screen_rect.height() - 40.0).max(160.0));
+    let panel_w = 820.0_f32.min((screen_rect.width() - 40.0).max(200.0));
+    let panel_h = 330.0_f32.min((screen_rect.height() - 40.0).max(160.0));
     let margin_x = 80.0_f32;
     let margin_y = 42.0_f32;
 
@@ -1107,13 +1113,54 @@ fn compute_info_panel_rect(screen_rect: egui::Rect, now_ts: i64) -> egui::Rect {
     egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(panel_w, panel_h))
 }
 
-/// Convert meteorological wind direction (0° = from North, blowing South) to 8-way Unicode arrow.
-fn wind_dir_arrow(deg: f64) -> &'static str {
+/// Convert meteorological wind direction (0° = from North, blowing South) to 8-way index (0..7) and arrow.
+fn wind_dir_sector(deg: f64) -> usize {
     let norm = deg.rem_euclid(360.0);
-    let idx = ((norm + 22.5) / 45.0).floor() as usize % 8;
+    ((norm + 22.5) / 45.0).floor() as usize % 8
+}
+
+#[allow(dead_code)]
+fn wind_dir_arrow(deg: f64) -> &'static str {
     // 0°=N (blows South ↓), 45°=NE (↙), 90°=E (←), 135°=SE (↖), 180°=S (↑), 225°=SW (↗), 270°=W (→), 315°=NW (↘)
     const ARROWS: [&str; 8] = ["↓", "↙", "←", "↖", "↑", "↗", "→", "↘"];
-    ARROWS[idx]
+    ARROWS[wind_dir_sector(deg)]
+}
+
+/// Vector 8-direction wind arrow matching the 52.5x52.5 weather icon and bold text weight.
+fn draw_wind_arrow_icon(
+    ui: &mut egui::Ui,
+    deg: f64,
+    color: egui::Color32,
+    bg: egui::Color32,
+    icon_px: f32,
+) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(icon_px, icon_px), egui::Sense::hover());
+    let p = ui.painter();
+    p.rect_filled(rect, 5.5, bg);
+
+    let sector = wind_dir_sector(deg);
+    let ang = std::f32::consts::FRAC_PI_2 + (sector as f32) * std::f32::consts::FRAC_PI_4;
+    let dir = egui::vec2(ang.cos(), ang.sin());
+    let perp = egui::vec2(-dir.y, dir.x);
+
+    let s = icon_px / 52.5;
+    let c = rect.center();
+    // Longer radius on diagonals so visual vertical/horizontal span stays full-height
+    let r = if sector % 2 == 1 { 24.0 * s } else { 21.5 * s };
+    let tip = c + dir * r;
+    let tail = c - dir * r;
+    let head_len = 15.0 * s;
+    let head_half_w = 9.5 * s;
+    let head_base = tip - dir * head_len;
+
+    // Shaft stops at the base of the arrowhead
+    p.line_segment([tail, head_base + dir * (2.0 * s)], egui::Stroke::new(5.8 * s, color));
+    // Filled triangular arrowhead
+    p.add(egui::Shape::convex_polygon(
+        vec![tip, head_base + perp * head_half_w, head_base - perp * head_half_w],
+        color,
+        egui::Stroke::NONE,
+    ));
 }
 
 fn scale_color(r: u8, g: u8, b: u8, gain: f32) -> egui::Color32 {
